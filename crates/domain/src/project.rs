@@ -1,6 +1,6 @@
 use std::path::{Component, Path, PathBuf};
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, SubsecRound, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -34,7 +34,8 @@ impl Project {
             name.into(),
             root_path.into(),
             default_branch,
-            Utc::now(),
+            // Storage keeps microseconds; truncate so a new project equals its stored copy.
+            Utc::now().trunc_subsecs(6),
         )
     }
 

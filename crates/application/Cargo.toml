@@ -8,5 +8,11 @@ publish.workspace = true
 
 [dependencies]
 verity-domain.workspace = true
+verity-storage.workspace = true
+verity-git.workspace = true
 thiserror.workspace = true
-anyhow.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio.workspace = true

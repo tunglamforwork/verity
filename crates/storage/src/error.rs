@@ -17,6 +17,9 @@ pub enum StorageError {
     #[error("a project is already registered for {0}")]
     DuplicateProject(String),
 
+    #[error("task not found: {0}")]
+    TaskNotFound(uuid::Uuid),
+
     /// A stored row no longer satisfies domain invariants or has a malformed column.
     #[error("corrupt stored data: {0}")]
     CorruptData(String),
