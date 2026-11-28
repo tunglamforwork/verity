@@ -1,0 +1,11 @@
+{
+  "withDetails": {
+    "code": "not_a_repository",
+    "message": "not a Git repository: C:\\x",
+    "details": { "path": "C:\\x" }
+  },
+  "withoutDetails": {
+    "code": "git_not_installed",
+    "message": "Git is not installed or not on PATH"
+  }
+}

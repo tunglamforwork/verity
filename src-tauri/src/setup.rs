@@ -1,0 +1,116 @@
+//! Startup: logging, the data directory, and the database.
+
+use std::error::Error;
+use std::path::{Path, PathBuf};
+
+use tauri::{App, Manager};
+
+use crate::state::Services;
+
+const APP_DIR_NAME: &str = "Verity";
+const DB_FILES: [&str; 3] = ["verity.db", "verity.db-wal", "verity.db-shm"];
+
+/// Log to stderr. File logging with rotation arrives in Phase 6.
+pub fn init_tracing() {
+    // `try_init` so a second call (for example in tests) is harmless.
+    let _ = tracing_subscriber::fmt().try_init();
+}
+
+/// `%LOCALAPPDATA%\Verity` on Windows.
+///
+/// Local, not roaming: a live SQLite database must not be synced between
+/// machines.
+pub fn data_dir(app: &App) -> Result<PathBuf, tauri::Error> {
+    Ok(app.path().local_data_dir()?.join(APP_DIR_NAME))
+}
+
+/// Tauri `setup` hook: create the data directory, open the database, run
+/// migrations and register the services. Failing here aborts startup with a
+/// clear error rather than leaving a window that cannot work.
+pub fn init(app: &mut App) -> Result<(), Box<dyn Error>> {
+    let dir = data_dir(app)?;
+    std::fs::create_dir_all(&dir)?;
+    tracing::info!(data_dir = %dir.display(), "starting Verity");
+
+    // Early builds kept the database in Tauri's default (roaming) app-data
+    // directory. Carry it over rather than silently starting empty.
+    if let Ok(legacy) = app.path().app_data_dir() {
+        adopt_legacy_database(&legacy, &dir)?;
+    }
+
+    let services = tauri::async_runtime::block_on(Services::open(&dir))?;
+    services.manage(app);
+    Ok(())
+}
+
+/// Move a database from `legacy` into `dir`, but only when `dir` has none.
+fn adopt_legacy_database(legacy: &Path, dir: &Path) -> std::io::Result<()> {
+    if dir.join(DB_FILES[0]).exists() || !legacy.join(DB_FILES[0]).exists() {
+        return Ok(());
+    }
+    for name in DB_FILES {
+        let from = legacy.join(name);
+        if from.exists() {
+            std::fs::rename(&from, dir.join(name))?;
+        }
+    }
+    tracing::info!(from = %legacy.display(), to = %dir.display(), "moved existing database");
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn touch(dir: &Path, name: &str, body: &str) {
+        std::fs::write(dir.join(name), body).unwrap();
+    }
+
+    #[test]
+    fn moves_all_database_files_when_the_new_location_is_empty() {
+        let root = tempfile::tempdir().unwrap();
+        let (legacy, dir) = (root.path().join("old"), root.path().join("new"));
+        std::fs::create_dir_all(&legacy).unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        touch(&legacy, "verity.db", "db");
+        touch(&legacy, "verity.db-wal", "wal");
+
+        adopt_legacy_database(&legacy, &dir).unwrap();
+
+        assert_eq!(
+            std::fs::read_to_string(dir.join("verity.db")).unwrap(),
+            "db"
+        );
+        assert!(dir.join("verity.db-wal").exists());
+        assert!(!legacy.join("verity.db").exists());
+    }
+
+    #[test]
+    fn never_overwrites_an_existing_database() {
+        let root = tempfile::tempdir().unwrap();
+        let (legacy, dir) = (root.path().join("old"), root.path().join("new"));
+        std::fs::create_dir_all(&legacy).unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        touch(&legacy, "verity.db", "old");
+        touch(&dir, "verity.db", "current");
+
+        adopt_legacy_database(&legacy, &dir).unwrap();
+
+        assert_eq!(
+            std::fs::read_to_string(dir.join("verity.db")).unwrap(),
+            "current"
+        );
+        assert!(legacy.join("verity.db").exists());
+    }
+
+    #[test]
+    fn does_nothing_without_a_legacy_database() {
+        let root = tempfile::tempdir().unwrap();
+        let (legacy, dir) = (root.path().join("old"), root.path().join("new"));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        adopt_legacy_database(&legacy, &dir).unwrap();
+
+        assert!(!dir.join("verity.db").exists());
+    }
+}

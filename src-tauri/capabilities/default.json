@@ -1,11 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for the main window",
+  "description": "Capability for the main window. App commands are always callable; the webview gets no plugin permissions (no dialog, filesystem or opener).",
   "windows": ["main"],
-  "permissions": [
-    "core:default",
-    "opener:default",
-    "dialog:allow-open"
-  ]
+  "permissions": ["core:default"]
 }

@@ -1,5 +1,4 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { open } from "@tauri-apps/plugin-dialog";
 import { ipc } from "../../lib/ipc";
 
 export const projectKeys = {
@@ -26,11 +25,7 @@ export function useAddProject() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async () => {
-      const path = await open({
-        directory: true,
-        multiple: false,
-        title: "Select a Git repository",
-      });
+      const path = await ipc.pickFolder();
       if (path === null) return null; // dialog cancelled
       return ipc.createProject({ path });
     },

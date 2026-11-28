@@ -1,0 +1,49 @@
+{
+  "project": {
+    "id": "0b6f3a0e-5a41-4f0e-9d58-6a3f6f1f2a10",
+    "name": "verity",
+    "rootPath": "C:\\repos\\verity",
+    "defaultBranch": "main",
+    "createdAt": "2026-11-28T09:30:00.123456+00:00"
+  },
+  "projectWithoutDefaultBranch": {
+    "id": "0b6f3a0e-5a41-4f0e-9d58-6a3f6f1f2a11",
+    "name": "scratch",
+    "rootPath": "C:\\repos\\scratch",
+    "defaultBranch": null,
+    "createdAt": "2026-11-28T09:30:00+00:00"
+  },
+  "details": {
+    "project": {
+      "id": "0b6f3a0e-5a41-4f0e-9d58-6a3f6f1f2a10",
+      "name": "verity",
+      "rootPath": "C:\\repos\\verity",
+      "defaultBranch": "main",
+      "createdAt": "2026-11-28T09:30:00.123456+00:00"
+    },
+    "status": {
+      "currentBranch": "feat/ui",
+      "headCommit": "08b4f15c0ffee0c0ffee0c0ffee0c0ffee0c0ffe",
+      "isDirty": true
+    },
+    "statusError": null
+  },
+  "detailsWithStatusError": {
+    "project": {
+      "id": "0b6f3a0e-5a41-4f0e-9d58-6a3f6f1f2a11",
+      "name": "scratch",
+      "rootPath": "C:\\repos\\scratch",
+      "defaultBranch": null,
+      "createdAt": "2026-11-28T09:30:00+00:00"
+    },
+    "status": null,
+    "statusError": "path does not exist or is not a directory: C:\\repos\\scratch"
+  },
+  "createRequest": {
+    "path": "C:\\repos\\verity",
+    "name": "verity"
+  },
+  "createRequestWithoutName": {
+    "path": "C:\\repos\\verity"
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "task": {
+    "id": "7d0f9a52-1a64-4c7e-8d0f-2f6a3b9c4e01",
+    "projectId": "0b6f3a0e-5a41-4f0e-9d58-6a3f6f1f2a10",
+    "title": "Add login",
+    "description": "Email and password.",
+    "status": "active",
+    "criteria": [
+      {
+        "id": "a1c2d3e4-0000-4000-8000-000000000001",
+        "description": "Users can sign in",
+        "verificationMethod": "evidence_required",
+        "status": "unverified"
+      },
+      {
+        "id": "a1c2d3e4-0000-4000-8000-000000000002",
+        "description": "Lint passes",
+        "verificationMethod": "automated",
+        "status": "passed"
+      }
+    ],
+    "createdAt": "2026-11-28T09:30:00+00:00",
+    "updatedAt": "2026-11-28T10:00:00+00:00",
+    "startedAt": "2026-11-28T10:00:00+00:00",
+    "completedAt": null
+  },
+  "createRequest": {
+    "projectId": "0b6f3a0e-5a41-4f0e-9d58-6a3f6f1f2a10",
+    "title": "Add login",
+    "description": "Email and password.",
+    "criteria": [
+      { "description": "Users can sign in", "verificationMethod": "evidence_required" }
+    ]
+  },
+  "updateRequest": {
+    "taskId": "7d0f9a52-1a64-4c7e-8d0f-2f6a3b9c4e01",
+    "title": "Add login",
+    "description": "Email and password.",
+    "criteria": [
+      {
+        "id": "a1c2d3e4-0000-4000-8000-000000000001",
+        "description": "Users can sign in",
+        "verificationMethod": "manual"
+      },
+      { "description": "Lint passes", "verificationMethod": "automated" }
+    ]
+  }
+}

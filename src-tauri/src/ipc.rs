@@ -6,7 +6,9 @@
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
-use tauri::State;
+use serde_json::{Value, json};
+use tauri::{AppHandle, State};
+use tauri_plugin_dialog::DialogExt;
 use uuid::Uuid;
 use verity_application::{ApplicationError, ProjectService, TaskService};
 use verity_domain::{
@@ -19,10 +21,30 @@ use verity_storage::StorageError;
 pub type Projects = ProjectService<GitCli>;
 pub type Tasks = TaskService;
 
+/// The error every failing command returns: `{ code, message, details? }`.
+///
+/// `code` is stable and meant for the UI to branch on; `message` is for people.
 #[derive(Debug, Serialize)]
 pub struct IpcError {
     pub code: &'static str,
     pub message: String,
+    /// Structured context for the code, such as the offending path.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub details: Option<Value>,
+}
+
+impl IpcError {
+    /// A failure with no domain meaning to the caller (a dialog that could not
+    /// open, a path that is not valid UTF-8). The cause is logged, not hidden.
+    pub(crate) fn internal(message: impl Into<String>) -> Self {
+        let message = message.into();
+        tracing::error!(%message, "command failed");
+        Self {
+            code: "internal",
+            message,
+            details: None,
+        }
+    }
 }
 
 impl From<ApplicationError> for IpcError {
@@ -46,9 +68,16 @@ impl From<ApplicationError> for IpcError {
         if code == "storage_error" || code == "git_error" {
             tracing::error!(%err, "command failed");
         }
+        let details = match &err {
+            ApplicationError::Git(
+                GitError::PathNotFound(path) | GitError::NotARepository(path),
+            ) => Some(json!({ "path": path.display().to_string() })),
+            _ => None,
+        };
         Self {
             code,
             message: err.to_string(),
+            details,
         }
     }
 }
@@ -116,6 +145,30 @@ pub async fn project_create(
     payload: CreateProjectRequest,
 ) -> Result<ProjectDto, IpcError> {
     Ok(projects.register(&payload.path, payload.name).await?.into())
+}
+
+/// Ask the user for a folder with the native dialog.
+///
+/// The dialog is opened here, not from the frontend, so the webview needs no
+/// dialog or filesystem permission. Returns `None` when the user cancels.
+#[tauri::command]
+pub async fn project_pick_folder(app: AppHandle) -> Result<Option<String>, IpcError> {
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .set_title("Select a Git repository")
+            .blocking_pick_folder()
+    })
+    .await
+    .map_err(|e| IpcError::internal(format!("folder dialog failed: {e}")))?;
+
+    picked
+        .map(|p| {
+            p.into_path()
+                .map(|path| path.display().to_string())
+                .map_err(|e| IpcError::internal(format!("unusable folder path: {e}")))
+        })
+        .transpose()
 }
 
 #[tauri::command]
@@ -368,6 +421,22 @@ mod tests {
         assert_eq!(v["startedAt"], json!(null));
         assert_eq!(v["criteria"][0]["verificationMethod"], "manual");
         assert_eq!(v["criteria"][0]["status"], "unverified");
+    }
+
+    #[test]
+    fn git_path_errors_carry_the_path_as_details() {
+        let err = IpcError::from(ApplicationError::Git(GitError::NotARepository(
+            PathBuf::from(r"C:\x"),
+        )));
+        assert_eq!(err.code, "not_a_repository");
+        assert_eq!(err.details, Some(json!({ "path": r"C:\x" })));
+    }
+
+    #[test]
+    fn details_are_omitted_from_the_wire_when_absent() {
+        let err = IpcError::from(ApplicationError::TaskNotFound(Uuid::nil()));
+        let wire = serde_json::to_value(err).unwrap();
+        assert!(wire.get("details").is_none());
     }
 
     #[test]
