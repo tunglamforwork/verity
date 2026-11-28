@@ -11,3 +11,8 @@ verity-domain.workspace = true
 sqlx.workspace = true
 tokio.workspace = true
 thiserror.workspace = true
+chrono.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
