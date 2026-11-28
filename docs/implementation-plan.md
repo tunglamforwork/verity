@@ -20,17 +20,18 @@ Working checklist derived from [`verity-technical-architecture.md`](../verity-te
 | `domain`: `Project`, `DomainError` | Done |
 | `storage`: connection, migration `0001`, `ProjectRepository` (implements `ProjectStore`) | Done |
 | `git`: `GitInspector` trait + `GitCli` | Done |
-| `application`: `ProjectService`, `AppError`, `ProjectStore` port | Done (Phase 1.4) |
-| Tauri shell: state, setup, DTOs, error DTO, `project_*` commands | Done except UI-driven verification (Phase 1.5) |
+| `application`: `ProjectService`, `TaskService`, `ApplicationError` | Done (Phase 1.4) |
+| Tauri shell: `setup.rs`, `state.rs`, DTOs, error DTO with `details`, `project_*` commands | Done except UI-driven verification (Phase 1.5). The app starts cleanly with the trimmed capabilities |
+| Phase 2 backend and UI (`Task`, criteria, `task_*` commands, task screens) | Merged in #4 and #5. Phase 2 below is not yet audited or ticked |
 | Other crates | Empty `lib.rs` |
-| Frontend | Phase 1.6 implemented: shadcn/ui, React Router, `ipc.ts`, project list / add / detail screens, 14 Vitest tests. Not yet run in the native app |
-| CI + README | Phase 1.7 written; CI not yet run on GitHub |
+| Frontend | Phase 1.6 implemented: shadcn/ui, zustand navigation, `ipc.ts` with `IpcError`, project and task screens, 16 Vitest tests including the Add-project flow against a mocked backend. Not yet clicked through in the native app |
+| CI + README | Phase 1.7 written (`.github/workflows/ci.yml`, every step passes locally); CI not yet run on GitHub |
 
 ### Layout decisions (deviations from the architecture doc)
 
 - [x] Keep Tauri's default layout: `src-tauri/` instead of `apps/desktop/`, and `src/` instead of `frontend/src/`. Moving them costs churn and gains nothing. Update §2 of the architecture doc to match.
 - [x] `migrations/` lives at the repo root (decided in Phase 1).
-- [ ] Add `tempfile` to `[workspace.dependencies]` (listed in the doc, missing from the manifest).
+- [x] Add `tempfile` to `[workspace.dependencies]` (listed in the doc, missing from the manifest).
 
 ---
 
@@ -61,19 +62,19 @@ Working checklist derived from [`verity-technical-architecture.md`](../verity-te
 - [x] Single `AppError` type with stable error codes for IPC.
 
 ### 1.5 Tauri shell
-- [x] `state.rs` (app state holds the DB pool and use-case handles) and `setup.rs` (create app-data dirs under `%LOCALAPPDATA%/Verity`, init tracing, run migrations).
-- [ ] Commands: `project_create`, `project_list`, `project_get`, `project_inspect`, `project_pick_folder`. Template `greet` removed. Implemented and registered; tick once the 1.6 UI has invoked them.
+- [x] `state.rs` (use-case handles built on the DB) and `setup.rs` (create `%LOCALAPPDATA%/Verity`, init tracing, run migrations). Early builds stored the database in the roaming app-data dir; `setup.rs` moves it over once, and never overwrites an existing database.
+- [ ] Commands: `project_create`, `project_list`, `project_get` (returns the project plus live branch, HEAD and dirty status, so there is no separate `project_inspect`), `project_pick_folder`. Template `greet` removed. Implemented and registered; tick once the 1.6 UI has invoked them.
 - [x] DTOs separate from domain entities, `camelCase` via Serde.
-- [x] Structured error DTO `{ code, message, details? }`.
-- [x] Capabilities file locked to least privilege (remove anything unused, e.g. `opener` if unneeded).
-- [ ] Folder picker: opened from Rust (`project_pick_folder`), so the frontend has no dialog/fs permission. Tick once exercised from the 1.6 UI.
+- [x] Structured error DTO `{ code, message, details? }`. `details` carries the path for `path_not_found` and `not_a_repository`.
+- [x] Capabilities file locked to least privilege: only `core:default`. The `opener` plugin and the frontend's dialog permission are removed.
+- [ ] Folder picker: opened from Rust (`project_pick_folder`), so the frontend has no dialog/fs permission. Implemented and wired into Add project; tick once exercised from the running app.
 
 ### 1.6 Frontend
-- [ ] Set up shadcn/ui on Tailwind 4; add router and `providers.tsx` (QueryClient). Implemented (`components.json`, `src/components/ui/*`, `src/index.css`, `src/app/providers.tsx`, React Router `HashRouter`); `pnpm build` passes. Tick once seen in the running app.
-- [x] `src/lib/ipc.ts` typed wrapper over `invoke`. Errors normalize to `IpcError`; tested with `mockIPC`.
-- [x] Decide TS type strategy and wire it up: hand-written `src/lib/types.ts` plus shared fixtures in `contract/`. `cargo test` proves the Rust DTOs match the fixtures; `tsc` (inside `pnpm build`) proves the TS types accept the same fixtures with no missing or extra keys; `src/lib/contract.test.ts` and `src-tauri/src/contract.rs` check the command and error-code lists. Revisit `tauri-specta` in Phase 2 when the DTO count grows.
-- [ ] Screens: project list, "Add project" flow, project detail (branch, HEAD, dirty status). Implemented; the Add project dialog has component tests against a mocked backend. Tick once clicked through in the running app (see 1.5).
-- [x] Backend gap found while building the detail screen: added `ProjectService::inspect_project` and the `project_inspect` command (live branch, HEAD, dirty), with tests.
+- [ ] Set up shadcn/ui on Tailwind 4 with TanStack Query. Implemented (`components.json`, `src/components/ui/*`, QueryClient in `main.tsx`); `pnpm build` passes. No router: navigation is zustand state (`src/lib/navigation.ts`), which fits the single-window project-then-task flow. Revisit if deep links are needed. Tick once seen in the running app.
+- [x] `src/lib/ipc.ts` typed wrapper over `invoke`. Errors normalize to `IpcError` (`toIpcError`); tested with `mockIPC`.
+- [x] Decide TS type strategy and wire it up: hand-written `src/lib/types.ts` plus shared fixtures in `contract/` (projects, tasks, errors, command and error-code lists). `cargo test` proves the Rust DTOs match the fixtures; `tsc` (inside `pnpm build`) proves the TS types accept the same fixtures with no missing or extra keys; `src/lib/contract.test.ts` and `src-tauri/src/contract.rs` check the command, error-code and enum lists. Both halves were confirmed to fail when a fixture gains a stray field. Revisit `tauri-specta` in Phase 2 when the DTO count grows.
+- [ ] Screens: project list, "Add project" flow, project detail (branch, HEAD, dirty status). Implemented; the Add project flow has component tests against a mocked backend (success, cancel, not-a-repository error). Tick once clicked through in the running app (see 1.5).
+- [x] Project detail shows live branch, HEAD and dirty status through `project_get` (`ProjectService::status`), with a `statusError` when the folder has moved.
 
 ### 1.7 Tooling
 - [ ] CI (GitHub Actions, `windows-latest`): `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test --workspace`, `pnpm build`, `pnpm test`. Written in `.github/workflows/ci.yml`; every step passes locally. `pnpm test` is included because it holds the runtime half of the IPC contract check. Tick once the first run is green on GitHub.
@@ -244,7 +245,7 @@ Resolve each before the phase that needs it.
 | Where `migrations/` lives | Phase 1 | Repo root (per doc) vs inside `crates/storage` (keeps the crate self-contained, simpler `sqlx::migrate!`). |
 | Repository traits: in `domain` or `application` | Phase 1 | Doc says infrastructure implements interfaces consumed by `application`, so `application` is the likely home. |
 | Async trait strategy for `AgentAdapter` and repositories | Phase 1 | `async-trait`, generics, or enum dispatch. |
-| ~~Router choice~~ | Phase 1 | **Decided: React Router** (`HashRouter`, since the packaged app has no server for deep links). TanStack Query stays for data. |
+| ~~Router choice~~ | Phase 1 | **Decided: no router.** Zustand holds the selected project and view (`src/lib/navigation.ts`); TanStack Query holds data. If deep links are ever needed, use `HashRouter`, since the packaged app has no server. |
 | Worktree default location | Phase 3 | Inside app-data dir vs sibling of the repo. Affects path-length and cleanup. |
 | Agent detection method per agent | Phase 3 | Process inspection vs reading agent session files. Needs a spike on real Claude Code and OpenCode installs. |
 | Update/distribution channel | Phase 6 | Affects signing and installer choice. |

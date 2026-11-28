@@ -1,0 +1,221 @@
+//! Guards the hand-written TypeScript types in `src/lib/types.ts`.
+//!
+//! The files in `/contract` are the shared source of truth for the IPC wire
+//! format. These tests prove the Rust side serializes to (and accepts) exactly
+//! those shapes; `tsc` (run by `pnpm build`) and `pnpm test` prove the
+//! TypeScript side accepts the same files. Change a DTO and one of the two
+//! fails until the fixture and both type definitions agree.
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+use uuid::Uuid;
+use verity_application::ApplicationError;
+use verity_domain::{CriterionStatus, DomainError, TaskStatus, VerificationMethod};
+use verity_git::GitError;
+use verity_storage::StorageError;
+
+use crate::ipc::{
+    CreateProjectRequest, CreateTaskRequest, CriterionDto, IpcError, ProjectDetailsDto, ProjectDto,
+    RepoStatusDto, TaskDto, UpdateTaskRequest,
+};
+
+fn fixture(name: &str) -> Value {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("contract")
+        .join(name);
+    let text = std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()));
+    serde_json::from_str(&text).unwrap_or_else(|e| panic!("{name} is not valid JSON: {e}"))
+}
+
+fn string_set(value: &Value) -> BTreeSet<String> {
+    value
+        .as_array()
+        .expect("expected a JSON array")
+        .iter()
+        .map(|v| v.as_str().expect("expected strings").to_owned())
+        .collect()
+}
+
+fn uuid(s: &str) -> Uuid {
+    s.parse().unwrap()
+}
+
+fn verity() -> ProjectDto {
+    ProjectDto {
+        id: uuid("0b6f3a0e-5a41-4f0e-9d58-6a3f6f1f2a10"),
+        name: "verity".into(),
+        root_path: "C:\\repos\\verity".into(),
+        default_branch: Some("main".into()),
+        created_at: "2026-11-28T09:30:00.123456+00:00".into(),
+    }
+}
+
+fn scratch() -> ProjectDto {
+    ProjectDto {
+        id: uuid("0b6f3a0e-5a41-4f0e-9d58-6a3f6f1f2a11"),
+        name: "scratch".into(),
+        root_path: "C:\\repos\\scratch".into(),
+        default_branch: None,
+        created_at: "2026-11-28T09:30:00+00:00".into(),
+    }
+}
+
+fn to_json<T: serde::Serialize>(value: T) -> Value {
+    serde_json::to_value(value).unwrap()
+}
+
+fn parse<T: DeserializeOwned>(value: &Value) -> T {
+    serde_json::from_value(value.clone()).expect("input fixture must deserialize")
+}
+
+#[test]
+fn project_dtos_serialize_to_the_fixtures() {
+    let fx = fixture("project.json");
+
+    assert_eq!(to_json(verity()), fx["project"]);
+    assert_eq!(to_json(scratch()), fx["projectWithoutDefaultBranch"]);
+
+    let with_status = ProjectDetailsDto {
+        project: verity(),
+        status: Some(RepoStatusDto {
+            current_branch: Some("feat/ui".into()),
+            head_commit: Some("08b4f15c0ffee0c0ffee0c0ffee0c0ffee0c0ffe".into()),
+            is_dirty: true,
+        }),
+        status_error: None,
+    };
+    assert_eq!(to_json(with_status), fx["details"]);
+
+    let with_error = ProjectDetailsDto {
+        project: scratch(),
+        status: None,
+        status_error: Some("path does not exist or is not a directory: C:\\repos\\scratch".into()),
+    };
+    assert_eq!(to_json(with_error), fx["detailsWithStatusError"]);
+}
+
+#[test]
+fn task_dto_serializes_to_the_fixture() {
+    let task = TaskDto {
+        id: uuid("7d0f9a52-1a64-4c7e-8d0f-2f6a3b9c4e01"),
+        project_id: verity().id,
+        title: "Add login".into(),
+        description: "Email and password.".into(),
+        status: TaskStatus::Active,
+        criteria: vec![
+            CriterionDto {
+                id: uuid("a1c2d3e4-0000-4000-8000-000000000001"),
+                description: "Users can sign in".into(),
+                verification_method: VerificationMethod::EvidenceRequired,
+                status: CriterionStatus::Unverified,
+            },
+            CriterionDto {
+                id: uuid("a1c2d3e4-0000-4000-8000-000000000002"),
+                description: "Lint passes".into(),
+                verification_method: VerificationMethod::Automated,
+                status: CriterionStatus::Passed,
+            },
+        ],
+        created_at: "2026-11-28T09:30:00+00:00".into(),
+        updated_at: "2026-11-28T10:00:00+00:00".into(),
+        started_at: Some("2026-11-28T10:00:00+00:00".into()),
+        completed_at: None,
+    };
+
+    assert_eq!(to_json(task), fixture("task.json")["task"]);
+}
+
+#[test]
+fn request_fixtures_are_accepted() {
+    let project = fixture("project.json");
+    let named: CreateProjectRequest = parse(&project["createRequest"]);
+    assert_eq!(named.name.as_deref(), Some("verity"));
+    let unnamed: CreateProjectRequest = parse(&project["createRequestWithoutName"]);
+    assert!(unnamed.name.is_none());
+
+    let task = fixture("task.json");
+    let create: CreateTaskRequest = parse(&task["createRequest"]);
+    assert_eq!(create.criteria.len(), 1);
+    assert!(create.criteria[0].id.is_none());
+
+    let update: UpdateTaskRequest = parse(&task["updateRequest"]);
+    assert_eq!(update.criteria.len(), 2);
+    assert!(
+        update.criteria[0].id.is_some(),
+        "existing criterion keeps its id"
+    );
+    assert!(update.criteria[1].id.is_none(), "new criterion has no id");
+}
+
+#[test]
+fn error_dto_serializes_to_the_fixtures() {
+    let fx = fixture("error.json");
+
+    let with = IpcError::from(ApplicationError::Git(GitError::NotARepository(
+        PathBuf::from("C:\\x"),
+    )));
+    let without = IpcError::from(ApplicationError::Git(GitError::NotInstalled));
+
+    assert_eq!(to_json(with), fx["withDetails"]);
+    assert_eq!(to_json(without), fx["withoutDetails"]);
+}
+
+#[test]
+fn error_codes_match_the_contract() {
+    // One representative per mapping arm. The arms are in `From<ApplicationError>`;
+    // add a case here (and to error-codes.json) when one is added there.
+    let id = Uuid::nil();
+    let errors = [
+        ApplicationError::ProjectNotFound(id),
+        ApplicationError::TaskNotFound(id),
+        ApplicationError::Domain(DomainError::TaskNotEditable(TaskStatus::Completed)),
+        ApplicationError::Domain(DomainError::EmptyTaskTitle),
+        ApplicationError::Storage(StorageError::DuplicateProject(String::new())),
+        ApplicationError::Storage(StorageError::CorruptData(String::new())),
+        ApplicationError::Git(GitError::NotInstalled),
+        ApplicationError::Git(GitError::PathNotFound(PathBuf::new())),
+        ApplicationError::Git(GitError::NotARepository(PathBuf::new())),
+        ApplicationError::Git(GitError::InvalidOutput {
+            command: String::new(),
+            detail: String::new(),
+        }),
+    ];
+    let mut codes: BTreeSet<String> = errors
+        .into_iter()
+        .map(|e| IpcError::from(e).code.to_owned())
+        .collect();
+    codes.insert(IpcError::internal("x").code.to_owned());
+
+    assert_eq!(codes, string_set(&fixture("error-codes.json")));
+}
+
+#[test]
+fn registered_commands_match_the_contract() {
+    // `generate_handler!` cannot be introspected, so read the registration
+    // list out of lib.rs.
+    let lib = include_str!("lib.rs");
+    let registered: BTreeSet<String> = lib
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("ipc::"))
+        .map(|name| name.trim_end_matches(',').to_owned())
+        .collect();
+
+    assert!(!registered.is_empty(), "found no registered commands");
+    assert_eq!(registered, string_set(&fixture("commands.json")));
+}
+
+#[test]
+fn wire_enums_use_snake_case() {
+    // Guards the casing the TypeScript unions in `types.ts` rely on.
+    assert_eq!(
+        json!(VerificationMethod::EvidenceRequired),
+        "evidence_required"
+    );
+    assert_eq!(json!(TaskStatus::Archived), "archived");
+    assert_eq!(json!(CriterionStatus::Inconclusive), "inconclusive");
+}

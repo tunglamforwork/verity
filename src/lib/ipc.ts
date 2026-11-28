@@ -1,102 +1,109 @@
 import { invoke } from "@tauri-apps/api/core";
+import {
+  ERROR_CODES,
+  type Command,
+  type CreateProjectRequest,
+  type CreateTaskRequest,
+  type ErrorCode,
+  type ProjectDetailsDto,
+  type ProjectDto,
+  type TaskDto,
+  type UpdateTaskRequest,
+} from "./types";
 
-export interface ProjectDto {
-  id: string;
-  name: string;
-  rootPath: string;
-  defaultBranch: string | null;
-  createdAt: string;
+export * from "./types";
+
+/** Codes the frontend raises itself, never the backend. */
+export type ClientErrorCode = "unavailable" | "unknown";
+
+/**
+ * Every failed command rejects with one of these, whatever Tauri threw.
+ * Switch on `code`; show `message`, which is already written for people.
+ */
+export class IpcError extends Error {
+  readonly code: ErrorCode | ClientErrorCode;
+  readonly details?: Record<string, unknown>;
+
+  constructor(
+    code: ErrorCode | ClientErrorCode,
+    message: string,
+    details?: Record<string, unknown>,
+  ) {
+    super(message);
+    this.name = "IpcError";
+    this.code = code;
+    this.details = details;
+  }
 }
 
-export interface RepoStatusDto {
-  currentBranch: string | null;
-  headCommit: string | null;
-  isDirty: boolean;
+function isErrorCode(value: unknown): value is ErrorCode {
+  return (ERROR_CODES as readonly unknown[]).includes(value);
 }
 
-export interface ProjectDetailsDto {
-  project: ProjectDto;
-  status: RepoStatusDto | null;
-  statusError: string | null;
+function hasShape(
+  raw: unknown,
+): raw is { code: unknown; message: string; details?: Record<string, unknown> } {
+  return (
+    typeof raw === "object" &&
+    raw !== null &&
+    "code" in raw &&
+    "message" in raw &&
+    typeof (raw as { message: unknown }).message === "string"
+  );
 }
 
-export interface CreateProjectRequest {
-  path: string;
-  name?: string;
-}
+/** Turn whatever `invoke` rejected with into an {@link IpcError}. */
+export function toIpcError(raw: unknown): IpcError {
+  if (raw instanceof IpcError) return raw;
 
-export type TaskStatus = "draft" | "active" | "completed" | "archived";
-export type VerificationMethod = "automated" | "manual" | "evidence_required";
-export type CriterionStatus = "passed" | "failed" | "unverified" | "inconclusive";
+  if (hasShape(raw)) {
+    // A code this build does not know (newer backend) is still shown, but
+    // cannot be switched on.
+    return new IpcError(isErrorCode(raw.code) ? raw.code : "unknown", raw.message, raw.details);
+  }
 
-export interface CriterionDto {
-  id: string;
-  description: string;
-  verificationMethod: VerificationMethod;
-  status: CriterionStatus;
-}
+  // Tauri itself rejects with a plain string, for example when arguments fail
+  // to deserialize or the command does not exist.
+  if (typeof raw === "string") return new IpcError("unknown", raw);
 
-export interface TaskDto {
-  id: string;
-  projectId: string;
-  title: string;
-  description: string;
-  status: TaskStatus;
-  /** In display order. */
-  criteria: CriterionDto[];
-  createdAt: string;
-  updatedAt: string;
-  startedAt: string | null;
-  completedAt: string | null;
-}
+  // Outside the desktop shell (plain browser, `vite` on its own) there is no
+  // IPC bridge and `invoke` throws a TypeError.
+  if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) {
+    return new IpcError(
+      "unavailable",
+      "Verity's backend is not available. Run the desktop app with `pnpm tauri dev`.",
+    );
+  }
 
-/** `id` is omitted for a new criterion and names an existing one when editing. */
-export interface CriterionInput {
-  id?: string;
-  description: string;
-  verificationMethod: VerificationMethod;
-}
-
-export interface CreateTaskRequest {
-  projectId: string;
-  title: string;
-  description: string;
-  criteria: CriterionInput[];
-}
-
-/** Full replacement: `criteria` is the complete desired list in display order. */
-export interface UpdateTaskRequest {
-  taskId: string;
-  title: string;
-  description: string;
-  criteria: CriterionInput[];
-}
-
-/** Structured error returned by every failing command. */
-export interface IpcError {
-  code: string;
-  message: string;
+  return new IpcError("unknown", raw instanceof Error ? raw.message : "Something went wrong.");
 }
 
 export function errorMessage(err: unknown): string {
-  if (typeof err === "object" && err !== null && "message" in err) {
-    return String((err as { message: unknown }).message);
-  }
-  return String(err);
+  return toIpcError(err).message;
 }
 
+async function call<T>(command: Command, args?: Record<string, unknown>): Promise<T> {
+  try {
+    return await invoke<T>(command, args);
+  } catch (raw) {
+    throw toIpcError(raw);
+  }
+}
+
+/** One typed function per backend command. Components never call `invoke`. */
 export const ipc = {
   createProject: (payload: CreateProjectRequest) =>
-    invoke<ProjectDto>("project_create", { payload }),
-  listProjects: () => invoke<ProjectDto[]>("project_list"),
-  getProject: (projectId: string) =>
-    invoke<ProjectDetailsDto>("project_get", { projectId }),
+    call<ProjectDto>("project_create", { payload }),
+  listProjects: () => call<ProjectDto[]>("project_list"),
+  getProject: (projectId: string) => call<ProjectDetailsDto>("project_get", { projectId }),
+  /** Native folder dialog, opened from Rust. Resolves `null` when the person cancels. */
+  pickFolder: () => call<string | null>("project_pick_folder"),
 
-  createTask: (payload: CreateTaskRequest) => invoke<TaskDto>("task_create", { payload }),
-  listTasks: (projectId: string) => invoke<TaskDto[]>("task_list", { projectId }),
-  getTask: (taskId: string) => invoke<TaskDto>("task_get", { taskId }),
-  updateTask: (payload: UpdateTaskRequest) => invoke<TaskDto>("task_update", { payload }),
-  startTask: (taskId: string) => invoke<TaskDto>("task_start", { taskId }),
-  completeTask: (taskId: string) => invoke<TaskDto>("task_complete", { taskId }),
-  archiveTask: (taskId: string) => invoke<TaskDto>("task_archive", { taskId }),
+  createTask: (payload: CreateTaskRequest) => call<TaskDto>("task_create", { payload }),
+  listTasks: (projectId: string) => call<TaskDto[]>("task_list", { projectId }),
+  getTask: (taskId: string) => call<TaskDto>("task_get", { taskId }),
+  updateTask: (payload: UpdateTaskRequest) => call<TaskDto>("task_update", { payload }),
+  startTask: (taskId: string) => call<TaskDto>("task_start", { taskId }),
+  completeTask: (taskId: string) => call<TaskDto>("task_complete", { taskId }),
+  archiveTask: (taskId: string) => call<TaskDto>("task_archive", { taskId }),
 };
