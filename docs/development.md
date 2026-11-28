@@ -1,6 +1,6 @@
 # Development
 
-How to build, run, test and change Verity. For what the product is, see [README.md](README.md). For where it is going, see [ROADMAP.md](ROADMAP.md). For the design, see [verity-technical-architecture.md](verity-technical-architecture.md).
+How to build, run, test and change Verity. For what the product is, see [README.md](../README.md). For where it is going and what is done, see [implementation-plan.md](implementation-plan.md). For the design, see [architecture.md](architecture.md).
 
 ## Prerequisites (Windows 10/11)
 
@@ -64,20 +64,20 @@ crates/              Rust core, independent of Tauri
   application/         use cases and the ports (traits) they depend on
   storage/             SQLite connection, migrations, repositories
   git/                 Git CLI wrapper behind the GitInspector trait
-  filesystem/          file watching          (not built yet)
-  agents/              agent adapters         (not built yet)
-  process_runner/      safe process execution (not built yet)
-  verification/        verification engine    (not built yet)
-  evidence/            evidence and hashing   (not built yet)
-  reporting/           proof reports          (not built yet)
+  filesystem/          file watching
+  agents/              agent adapters
+  process_runner/      safe process execution
+  verification/        verification engine
+  evidence/            evidence and hashing
+  reporting/           proof reports
 src-tauri/           Tauri shell: setup, app state, commands, DTOs
 src/                 React frontend
 contract/            IPC contract fixtures shared by Rust and TypeScript
 migrations/          SQLite migrations (repository root)
-docs/                implementation plan
+docs/                architecture, development guide, implementation plan (the progress tracker)
 ```
 
-This differs from the architecture doc's tree: it keeps Tauri's default `src-tauri/` and `src/` instead of `apps/desktop/` and `frontend/src/`.
+The architecture doc's tree (§2) matches this layout.
 
 ### Dependency rules
 
@@ -88,7 +88,7 @@ This differs from the architecture doc's tree: it keeps Tauri's default `src-tau
 
 ## Changing the IPC surface
 
-Commands, DTOs and error codes are mirrored by hand between Rust and TypeScript, and shared fixtures in [`contract/`](contract/) keep the two sides honest:
+Commands, DTOs and error codes are mirrored by hand between Rust and TypeScript, and shared fixtures in [`contract/`](../contract/) keep the two sides honest:
 
 | Check | Verifies |
 |---|---|
@@ -129,7 +129,7 @@ Git is driven through the CLI, never `git2`, behind the `GitInspector` trait so 
 - Test against real things where it is cheap: temporary SQLite files, temporary Git repositories.
 - Every `DomainError` variant has a test.
 - A security control should have a test that **fails when the control is removed**. Verify that by removing it once.
-- Tick a box in the implementation plan only when the code is merged and tested (or, for UI, has been run in the app).
+- Tick plan boxes in the same pull request that delivers the work, once it is tested (and, for UI, run in the app). The rules, including the `Pending:` convention for partly finished items, are at the top of [implementation-plan.md](implementation-plan.md).
 
 ## Workflow
 

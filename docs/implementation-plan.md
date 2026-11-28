@@ -1,37 +1,57 @@
 # Verity — Implementation Plan
 
-Working checklist derived from [`verity-technical-architecture.md`](../verity-technical-architecture.md). The architecture doc is the source of truth for *what* and *why*. This file tracks *what to build next and in what order*.
+**This file is the only place progress is tracked.** Nothing else in the repo states what is done or what is next. [`architecture.md`](architecture.md) is the source of truth for *what* and *why*; this file is *what to build next and in what order*.
 
 **Target workflow (MVP):** Register Project → Create Task → Capture Changes → Run Verification → Generate Proof Report
 
-**Rules for working from this plan**
-- Build vertically. Each phase ends with something a person can use, not just compiled crates.
-- Tick a box only when the code is merged **and** has tests (or, for UI, has been run in the app).
-- Dependency rule: `domain` has no Tauri, SQLite, Tokio or OS dependencies. Core crates never import Tauri.
-- If implementation contradicts the architecture doc, update the doc in the same PR.
+---
+
+## How to use and update this file
+
+These rules apply to people and to Claude Code alike.
+
+### Finding the work
+
+1. The **current phase** is the first phase that still has an unticked box.
+2. The **next item** is the first unticked box in that phase that has no `Pending` note.
+3. Read the matching sections of the architecture doc before you start. The section numbers in the table below say where.
+
+| Phase | Read in `architecture.md` |
+|---|---|
+| 1 Desktop foundation | §1, §2, §4 |
+| 2 Tasks and criteria | §3, §4 |
+| 3 Git and agent observation | §5, §7 (isolation) |
+| 4 Verification engine | §6, §7 (process runner, isolation) |
+| 5 Evidence and proof reports | §3 (status model), §6, §7 (evidence integrity) |
+| 6 Hardening | §7, §8 |
+
+### Ticking boxes
+
+- **Tick in the same pull request that delivers the work**, not afterwards. Do it before you finish the task: run the checks in [`development.md`](development.md#checks) first, then tick.
+- A box means: the code exists, it has tests (unit or integration, as the cross-cutting rules require), and the checks pass. For UI items it also means the screen was run in the app (`pnpm tauri dev`). Component tests alone are not enough for a UI box.
+- **Never tick a stub, a skeleton, or something you did not run.** A crate with an empty `lib.rs` is not done.
+- **Partly done?** Leave the box unticked and append `**Pending:** <the exact condition that unlocks the tick>`. Example: `**Pending:** run in the native app.` Remove the note and tick the box when the condition is met. If the item is really two things, split it into two boxes.
+- **Scope changed?** Edit the item's text to say what was actually built (and why, if it differs from the plan) before ticking it. The text must stay true.
+- **Found new work?** Add a box in the right section. Do not keep a TODO list anywhere else.
+- A phase is finished when every box in it is ticked and its **Done when** line holds. The **MVP definition of done** at the bottom is checked only against the running app.
+- If the implementation contradicts the architecture doc, fix the architecture doc in the same pull request.
+
+### Where each fact lives
+
+| Fact | Home | Everywhere else |
+|---|---|---|
+| What is done, what is next, priorities, scope limits | this file | links here; no status copied |
+| Design, domain model, IPC, security rules | `architecture.md` | links there |
+| Setup, checks, conventions, workflow | `development.md` | links there |
+| Open decisions and their outcomes | **Decisions** below | links here |
 
 ---
 
-## 0. Current state (as of 2026-11-28)
+## Layout decisions (deviations from the architecture doc)
 
-| Area | State |
-|---|---|
-| Cargo workspace, 10 core crates + `src-tauri` | Done (skeletons) |
-| `domain`: `Project`, `DomainError` | Done |
-| `storage`: connection, migration `0001`, `ProjectRepository` (implements `ProjectStore`) | Done |
-| `git`: `GitInspector` trait + `GitCli` | Done |
-| `application`: `ProjectService`, `TaskService`, `ApplicationError` | Done (Phase 1.4) |
-| Tauri shell: `setup.rs`, `state.rs`, DTOs, error DTO with `details`, `project_*` commands | Done except UI-driven verification (Phase 1.5). The app starts cleanly with the trimmed capabilities |
-| Phase 2 backend and UI (`Task`, criteria, `task_*` commands, task screens) | Merged in #4 and #5. Phase 2 below is not yet audited or ticked |
-| Other crates | Empty `lib.rs` |
-| Frontend | Phase 1.6 implemented: shadcn/ui, zustand navigation, `ipc.ts` with `IpcError`, project and task screens, 16 Vitest tests including the Add-project flow against a mocked backend. Not yet clicked through in the native app |
-| CI + README | Phase 1.7 written (`.github/workflows/ci.yml`, every step passes locally); CI not yet run on GitHub |
-
-### Layout decisions (deviations from the architecture doc)
-
-- [x] Keep Tauri's default layout: `src-tauri/` instead of `apps/desktop/`, and `src/` instead of `frontend/src/`. Moving them costs churn and gains nothing. Update §2 of the architecture doc to match.
-- [x] `migrations/` lives at the repo root (decided in Phase 1).
-- [x] Add `tempfile` to `[workspace.dependencies]` (listed in the doc, missing from the manifest).
+- [x] Keep Tauri's default layout: `src-tauri/` instead of `apps/desktop/`, and `src/` instead of `frontend/src/`. Moving them costs churn and gains nothing. The architecture doc (§2) now matches.
+- [x] `migrations/` lives at the repo root.
+- [x] Add `tempfile` to `[workspace.dependencies]` (listed in the doc, was missing from the manifest).
 
 ---
 
@@ -47,7 +67,7 @@ Working checklist derived from [`verity-technical-architecture.md`](../verity-te
 ### 1.2 Storage
 - [x] SQLite connection factory: WAL mode, `foreign_keys = ON`, busy timeout.
 - [x] Migration `0001`: `projects` table (UUID PK, unique `root_path`, `created_at`).
-- [x] `ProjectRepository` trait lives in `application` (or `domain`); SQLite impl lives in `storage`.
+- [x] The project repository port (`ProjectStore`) lives in `application`; the SQLite implementation lives in `storage`.
 - [x] Repository tests against a temp-file database (use `tempfile`).
 
 ### 1.3 Git
@@ -63,24 +83,24 @@ Working checklist derived from [`verity-technical-architecture.md`](../verity-te
 
 ### 1.5 Tauri shell
 - [x] `state.rs` (use-case handles built on the DB) and `setup.rs` (create `%LOCALAPPDATA%/Verity`, init tracing, run migrations). Early builds stored the database in the roaming app-data dir; `setup.rs` moves it over once, and never overwrites an existing database.
-- [ ] Commands: `project_create`, `project_list`, `project_get` (returns the project plus live branch, HEAD and dirty status, so there is no separate `project_inspect`), `project_pick_folder`. Template `greet` removed. Implemented and registered; tick once the 1.6 UI has invoked them.
+- [ ] Commands: `project_create`, `project_list`, `project_get` (returns the project plus live branch, HEAD and dirty status, so there is no separate `project_inspect`), `project_pick_folder`. Template `greet` removed. Implemented and registered. **Pending:** invoked successfully from the running app (see 1.6).
 - [x] DTOs separate from domain entities, `camelCase` via Serde.
 - [x] Structured error DTO `{ code, message, details? }`. `details` carries the path for `path_not_found` and `not_a_repository`.
 - [x] Capabilities file locked to least privilege: only `core:default`. The `opener` plugin and the frontend's dialog permission are removed.
-- [ ] Folder picker: opened from Rust (`project_pick_folder`), so the frontend has no dialog/fs permission. Implemented and wired into Add project; tick once exercised from the running app.
+- [ ] Folder picker: opened from Rust (`project_pick_folder`), so the frontend has no dialog/fs permission. Implemented and wired into Add project. **Pending:** exercised from the running app.
 
 ### 1.6 Frontend
-- [ ] Set up shadcn/ui on Tailwind 4 with TanStack Query. Implemented (`components.json`, `src/components/ui/*`, QueryClient in `main.tsx`); `pnpm build` passes. No router: navigation is zustand state (`src/lib/navigation.ts`), which fits the single-window project-then-task flow. Revisit if deep links are needed. Tick once seen in the running app.
+- [ ] Set up shadcn/ui on Tailwind 4 with TanStack Query (`components.json`, `src/components/ui/*`, QueryClient in `main.tsx`). `pnpm build` passes. No router: navigation is zustand state (`src/lib/navigation.ts`), which fits the single-window project-then-task flow. **Pending:** seen in the running app.
 - [x] `src/lib/ipc.ts` typed wrapper over `invoke`. Errors normalize to `IpcError` (`toIpcError`); tested with `mockIPC`.
-- [x] Decide TS type strategy and wire it up: hand-written `src/lib/types.ts` plus shared fixtures in `contract/` (projects, tasks, errors, command and error-code lists). `cargo test` proves the Rust DTOs match the fixtures; `tsc` (inside `pnpm build`) proves the TS types accept the same fixtures with no missing or extra keys; `src/lib/contract.test.ts` and `src-tauri/src/contract.rs` check the command, error-code and enum lists. Both halves were confirmed to fail when a fixture gains a stray field. Revisit `tauri-specta` in Phase 2 when the DTO count grows.
-- [ ] Screens: project list, "Add project" flow, project detail (branch, HEAD, dirty status). Implemented; the Add project flow has component tests against a mocked backend (success, cancel, not-a-repository error). Tick once clicked through in the running app (see 1.5).
+- [x] TS type strategy: hand-written `src/lib/types.ts` plus shared fixtures in `contract/` (projects, tasks, errors, command and error-code lists). `cargo test` proves the Rust DTOs match the fixtures; `tsc` (inside `pnpm build`) proves the TS types accept the same fixtures with no missing or extra keys; `src/lib/contract.test.ts` and `src-tauri/src/contract.rs` check the command, error-code and enum lists. Both halves were confirmed to fail when a fixture gains a stray field. Revisit `tauri-specta` when the DTO count grows (see Decisions).
+- [ ] Screens: project list, "Add project" flow, project detail (branch, HEAD, dirty status). Implemented; the Add project flow has component tests against a mocked backend (success, cancel, not-a-repository error). **Pending:** clicked through in the running app.
 - [x] Project detail shows live branch, HEAD and dirty status through `project_get` (`ProjectService::status`), with a `statusError` when the folder has moved.
 
 ### 1.7 Tooling
-- [ ] CI (GitHub Actions, `windows-latest`): `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test --workspace`, `pnpm build`, `pnpm test`. Written in `.github/workflows/ci.yml`; every step passes locally. `pnpm test` is included because it holds the runtime half of the IPC contract check. Tick once the first run is green on GitHub.
+- [ ] CI (GitHub Actions, `windows-latest`): `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test --workspace`, `pnpm build`, `pnpm test`. Written in `.github/workflows/ci.yml`; every step passes locally. `pnpm test` is included because it holds the runtime half of the IPC contract check. **Pending:** first green run on GitHub.
 - [x] Replace template `README.md` with setup instructions (see arch doc §11), including how the IPC contract check works.
 
-**Phase 1 done when:** the app launches, you pick a folder, it appears in the list after restart, and a non-Git folder is rejected with a readable error.
+**Done when:** the app launches, you pick a folder, it appears in the list after restart, and a non-Git folder is rejected with a readable error.
 
 ---
 
@@ -88,15 +108,24 @@ Working checklist derived from [`verity-technical-architecture.md`](../verity-te
 
 **Deliverable:** register work before asking an agent to do it.
 
-- [ ] Domain: `Task`, `TaskStatus` (Draft, Active, Completed, Archived), `AcceptanceCriterion`, `VerificationMethod` (Automated, Manual, EvidenceRequired), `CriterionStatus` (Passed, Failed, Unverified, Inconclusive).
-- [ ] Domain rules: valid status transitions, task needs a non-empty title, criteria belong to exactly one task, new criteria start `Unverified`.
-- [ ] Migration `0002`: `tasks`, `acceptance_criteria` with FKs and indexes on `project_id`, `task_id`.
-- [ ] Repositories + tests (create task with N criteria in one transaction).
-- [ ] Use cases: create, list, get, update, start, complete.
-- [ ] Commands: `task_create`, `task_list`, `task_get`, `task_update`, `task_start`, `task_complete`. Each confirms the task belongs to the given project.
-- [ ] Frontend: dashboard (projects, recent tasks), create-task form with dynamic criteria rows, task detail with lifecycle actions.
+### 2.1 Domain
+- [x] `Task`, `TaskStatus` (Draft, Active, Completed, Archived), `AcceptanceCriterion`, `VerificationMethod` (Automated, Manual, EvidenceRequired), `CriterionStatus` (Passed, Failed, Unverified, Inconclusive) in `crates/domain`.
+- [x] Domain rules, with tests: valid status transitions, task needs a non-empty title, criteria belong to exactly one task, new criteria start `Unverified`, a task cannot start without criteria, an active task cannot lose all its criteria, editing a criterion resets its status, completed and archived tasks are read-only.
 
-**Done when:** you can create a task with criteria, restart the app, and see it with the right status.
+### 2.2 Storage
+- [x] Migration `0002`: `tasks`, `acceptance_criteria` with FKs and indexes on `project_id`, `task_id`.
+- [x] `TaskRepository` + tests, including create task with N criteria in one transaction, edits that keep criterion ids and order, and a corrupt status reported rather than panicked on.
+
+### 2.3 Application
+- [x] `TaskService` use cases: create, list, get, update, start, complete. Also `archive`, which the plan did not list but the status model needs.
+
+### 2.4 Tauri commands
+- [x] Commands `task_create`, `task_list`, `task_get`, `task_update`, `task_start`, `task_complete`, plus `task_archive`; DTOs and fixtures are covered by the IPC contract check. Task commands take a task id and the project is derived from the task, so there is no project/task pair to mismatch; `task_create` and `task_list` reject an unknown project.
+
+### 2.5 Frontend
+- [ ] Dashboard (projects, recent tasks), create-task form with dynamic criteria rows, task detail with lifecycle actions. Implemented in `src/features/tasks/`. **Pending:** run in the native app, and a component test for at least the create-task form.
+
+**Done when:** you can create a task with criteria, restart the app, and see it with the right status. **Pending:** check this in the running app.
 
 ---
 
@@ -116,7 +145,7 @@ Working checklist derived from [`verity-technical-architecture.md`](../verity-te
 - [ ] Stop watchers cleanly on project removal and app exit.
 
 ### 3.3 Agent adapters
-- [ ] `AgentAdapter` trait in `agents`. Pick an async-trait approach (native `async fn` in traits does not support `dyn`; decide between generics, `async-trait`, or enum dispatch).
+- [ ] `AgentAdapter` trait in `agents`. Pick an async-trait approach first (native `async fn` in traits does not support `dyn`; decide between generics, `async-trait`, or enum dispatch) and record it under Decisions.
 - [ ] Claude Code adapter: detect running process, working directory, session id where available.
 - [ ] OpenCode adapter: same.
 - [ ] Manual association fallback: user links a session or worktree to a task by hand.
@@ -175,19 +204,26 @@ Working checklist derived from [`verity-technical-architecture.md`](../verity-te
 
 **Deliverable:** an evidence-backed report of what passed, failed, or remains unverified.
 
+### 5.1 Evidence
 - [ ] `evidence` crate: write artifacts to `%LOCALAPPDATA%/Verity/evidence/{task}/{run}/`, SHA-256 each file, write `manifest.json`.
 - [ ] Migration `0005`: `evidence`, `proof_reports`.
 - [ ] Evidence record: id, originating check, timestamp, hash, path, source metadata.
 - [ ] Re-verify hashes on read. Surface "artifact changed since capture" clearly. Do not claim hashes prove the original run was trustworthy.
+
+### 5.2 Criteria and verdicts
 - [ ] Criterion ↔ check mapping (user-defined in the UI; no LLM-decided mapping).
 - [ ] Manual review flow: reviewer marks a criterion Passed/Failed with a required note.
 - [ ] Verdict logic in `domain`, as pure functions with exhaustive tests:
   - `Verified` only if every required criterion has sufficient evidence and none is Failed, Unverified or Inconclusive.
   - Keep Failed, Unverified and Inconclusive distinct.
   - A green build/test run alone never marks a criterion Passed without a mapping.
+
+### 5.3 Reporting
 - [ ] `reporting`: render report (request, session, change set, checks, evidence, unresolved criteria) to Markdown and JSON. Works fully offline.
 - [ ] Commands: `verification_get_report`, `evidence_get`, `report_export`. Export through a save dialog, not a frontend-supplied path.
-- [ ] Frontend: proof report screen (criterion-by-criterion, evidence drill-down, export), history of past reports.
+
+### 5.4 Frontend
+- [ ] Proof report screen (criterion-by-criterion, evidence drill-down, export), history of past reports.
 
 **Done when:** an agent that claims success on a task with a failing criterion produces a `NotVerified`/`PartiallyVerified` report that says exactly why, and the report reopens after restart.
 
@@ -195,20 +231,31 @@ Working checklist derived from [`verity-technical-architecture.md`](../verity-te
 
 ## Phase 6 — Hardening
 
+### 6.1 Reliability
 - [ ] Recover interrupted runs on startup: mark orphaned Running runs/checks as Interrupted/Failed, kill leftover child processes.
-- [ ] Windows edge cases: long paths (>260), spaces, non-ASCII, case-insensitivity, CRLF, locked files, junctions/symlinks in path checks.
 - [ ] Large repo and large log handling (watcher limits, diff size caps, streamed hashing).
+
+### 6.2 Windows edge cases
+- [ ] Long paths (>260), spaces, non-ASCII, case-insensitivity, CRLF, locked files, junctions/symlinks in path checks.
+
+### 6.3 Diagnostics and settings
 - [ ] Diagnostics: `tracing` to `%LOCALAPPDATA%/Verity/logs/` with rotation; "copy diagnostics" in Settings.
 - [ ] Settings screen: profiles, process permissions, storage location and cleanup.
+
+### 6.4 Security review
 - [ ] Review Tauri capabilities and CSP; audit every command for path and ownership validation.
+
+### 6.5 Packaging
 - [ ] Packaging: MSI/NSIS installer, code signing, update strategy decision.
 - [ ] Clean-machine install test (no dev tools besides Git; confirm WebView2 handling).
+
+**Done when:** the MVP definition of done below holds on a clean machine.
 
 ---
 
 ## MVP definition of done
 
-Mirrors arch doc §12. Check these against the running app, not the code.
+Check these against the running app, not the code. This is the only copy of this list.
 
 - [ ] Register a local Git repository
 - [ ] Create a task with explicit acceptance criteria
@@ -224,38 +271,68 @@ Mirrors arch doc §12. Check these against the running app, not the code.
 
 ---
 
-## Cross-cutting checklist (apply every phase)
+## Definition of done for every pull request
 
-- [ ] Every IPC command validates input, checks task↔project ownership, returns a structured error.
-- [ ] No frontend access to filesystem, processes or SQLite beyond scoped commands.
-- [ ] New SQL goes through a numbered migration; no ad-hoc schema changes.
-- [ ] New crate code has unit tests; storage and git code have integration tests on temp dirs.
-- [ ] `cargo clippy -D warnings` and `cargo fmt` clean.
-- [ ] Core crates still compile with no `tauri` in their dependency tree.
+Not tracked with boxes; apply these each time.
+
+- Every IPC command validates input, checks ownership of the entities it touches, and returns a structured error.
+- No frontend access to filesystem, processes or SQLite beyond scoped commands.
+- New SQL goes through a numbered migration; no ad-hoc schema changes.
+- New crate code has unit tests; storage and git code have integration tests on temp dirs.
+- `cargo clippy -D warnings` and `cargo fmt` are clean.
+- Core crates still compile with no `tauri` in their dependency tree.
+- The boxes this work completes are ticked above, and nothing else in the repo restates status.
 
 ---
 
-## Open decisions
+## Priorities
 
-Resolve each before the phase that needs it.
+| Priority | Capability | Target |
+|---|---|---|
+| P0 | Project and task management, acceptance criteria | MVP |
+| P0 | Git change tracking | MVP |
+| P0 | Verification profiles and safe process execution | MVP |
+| P0 | Evidence collection and proof reports | MVP |
+| P1 | Claude Code integration | MVP |
+| P1 | OpenCode integration | MVP |
+| P1 | Git worktree isolation | MVP |
+| P2 | Additional agent integrations | Later |
+| P2 | AI-assisted requirement mapping | Later |
+| P2 | Visual UI verification | Later |
+| P3 | Cloud synchronization and collaboration | Later |
+
+---
+
+## Out of scope for the MVP
+
+- **Sophisticated agent integrations and AI requirement analysis.** The strongest proof of value is a reliable report that catches an agent claiming success when the requirements were not met.
+- **An LLM as the final authority on `Passed`.** Models may suggest tests or help read requirements later, but uncertain results are never `Passed`.
+- **Activity or token analytics.** Verity is about outcomes.
+- **Cloud features or accounts.** The app must work fully offline.
+- **Claims of sandboxing.** Git worktrees reduce interference with active work but are not a security boundary. Container isolation is a possible later option.
+- **Other platforms.** Windows 10/11 first.
+
+---
+
+## Decisions
+
+Open decisions must be resolved before the phase that needs them. When one is decided, move it to the "Decided" table with the outcome.
+
+### Open
 
 | Decision | Needed by | Options / note |
 |---|---|---|
-| ~~TS types from Rust schemas, or hand-written + CI contract check~~ | Phase 1 | **Decided (2026-11-28): hand-written + contract check** (`contract/` fixtures, Rust and `tsc` both verify). Revisit generation with `tauri-specta` when Phase 2 multiplies DTOs. |
-| Where `migrations/` lives | Phase 1 | Repo root (per doc) vs inside `crates/storage` (keeps the crate self-contained, simpler `sqlx::migrate!`). |
-| Repository traits: in `domain` or `application` | Phase 1 | Doc says infrastructure implements interfaces consumed by `application`, so `application` is the likely home. |
-| Async trait strategy for `AgentAdapter` and repositories | Phase 1 | `async-trait`, generics, or enum dispatch. |
-| ~~Router choice~~ | Phase 1 | **Decided: no router.** Zustand holds the selected project and view (`src/lib/navigation.ts`); TanStack Query holds data. If deep links are ever needed, use `HashRouter`, since the packaged app has no server. |
+| Async trait strategy for `AgentAdapter` | Phase 3 | `async-trait`, generics, or enum dispatch. Native `async fn` in traits does not support `dyn`. |
 | Worktree default location | Phase 3 | Inside app-data dir vs sibling of the repo. Affects path-length and cleanup. |
 | Agent detection method per agent | Phase 3 | Process inspection vs reading agent session files. Needs a spike on real Claude Code and OpenCode installs. |
 | Update/distribution channel | Phase 6 | Affects signing and installer choice. |
-| Product name / trademark check | Before public release | Doc flags "Verity" as a working name. |
+| Product name / trademark check | Before public release | "Verity" is a working name. |
 
----
+### Decided
 
-## Suggested first steps
-
-1. ~~Domain, storage, git, application~~ (done through 1.4).
-2. Phase 1.6: frontend (shadcn/ui, router, `ipc.ts`, project screens). This also exercises the 1.5 commands.
-3. Add CI (1.7) early; it is cheap and protects the rest.
-4. Decide TS type strategy before 1.6.
+| Decision | Outcome |
+|---|---|
+| TS types from Rust schemas, or hand-written + CI contract check | Hand-written + contract check (`contract/` fixtures, Rust and `tsc` both verify). Revisit generation with `tauri-specta` when DTOs multiply. |
+| Where `migrations/` lives | Repo root. |
+| Repository traits: in `domain` or `application` | `application` (ports); `storage` and `git` implement them. |
+| Router choice | No router. Zustand holds the selected project and view (`src/lib/navigation.ts`); TanStack Query holds data. If deep links are ever needed, use `HashRouter`, since the packaged app has no server. |

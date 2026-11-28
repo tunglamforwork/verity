@@ -6,7 +6,7 @@ Verity is a local-first Windows desktop app that independently checks what a cod
 
 It works offline, needs no account, and never sends your code anywhere.
 
-> **Status: early development.** Registering and inspecting Git projects is implemented. Tasks, change tracking, verification and proof reports are not built yet. See [ROADMAP.md](ROADMAP.md).
+> **Status: early development.** Current progress is tracked in [docs/implementation-plan.md](docs/implementation-plan.md).
 
 ## Why
 
@@ -50,16 +50,16 @@ pnpm install
 pnpm tauri dev
 ```
 
-Full setup, checks and contributor conventions are in [DEVELOPMENT.md](DEVELOPMENT.md).
+Full setup, checks and contributor conventions are in [docs/development.md](docs/development.md).
 
 ## Documentation
 
 | Document | Contents |
 |---|---|
-| [ROADMAP.md](ROADMAP.md) | What is built, what is next, and what is deliberately out of scope |
-| [DEVELOPMENT.md](DEVELOPMENT.md) | Setup, running, checks, repository layout, conventions |
-| [verity-technical-architecture.md](verity-technical-architecture.md) | Architecture, domain model, IPC contracts, security boundaries |
-| [docs/implementation-plan.md](docs/implementation-plan.md) | Working checklist, tracked task by task |
+| [docs/development.md](docs/development.md) | Setup, running, checks, repository layout, conventions |
+| [docs/architecture.md](docs/architecture.md) | Architecture, domain model, IPC contracts, security boundaries |
+| [docs/implementation-plan.md](docs/implementation-plan.md) | The single tracking doc: progress, phases, priorities, scope limits, decisions |
+| [CLAUDE.md](CLAUDE.md) | Entry point for Claude Code: where to look and how to update the plan |
 
 ## License
 

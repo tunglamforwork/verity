@@ -1,6 +1,8 @@
 # Verity --- Agent Proof of Work
 
-## Technical Architecture & Implementation Blueprint
+## Technical Architecture
+
+This is the source of truth for *what* Verity is and *why*: design, domain model, IPC contracts and security boundaries. It does not track progress. For what is built and what is next, see [implementation-plan.md](implementation-plan.md). If the implementation contradicts this document, update this document in the same pull request.
 
 **Product promise:** Don't trust the claim. Verify the work.
 
@@ -83,21 +85,20 @@ IPC directly.
 
 ``` text
 verity/
-├── apps/
-│   └── desktop/
-│       ├── src/
-│       │   ├── main.rs
-│       │   ├── lib.rs
-│       │   ├── commands/
-│       │   ├── events/
-│       │   ├── state.rs
-│       │   └── setup.rs
-│       ├── capabilities/
-│       ├── icons/
-│       ├── tauri.conf.json
-│       └── Cargo.toml
+├── src-tauri/              Tauri shell (Rust)
+│   ├── src/
+│   │   ├── main.rs
+│   │   ├── lib.rs          command registration
+│   │   ├── ipc.rs          commands, DTOs, error DTO
+│   │   ├── state.rs        use-case handles built on the DB
+│   │   ├── setup.rs        data dir, tracing, migrations
+│   │   └── contract.rs     IPC contract tests
+│   ├── capabilities/
+│   ├── icons/
+│   ├── tauri.conf.json
+│   └── Cargo.toml
 │
-├── crates/
+├── crates/                 Rust core, independent of Tauri
 │   ├── domain/
 │   ├── application/
 │   ├── storage/
@@ -109,24 +110,18 @@ verity/
 │   ├── evidence/
 │   └── reporting/
 │
-├── frontend/
-│   └── src/
-│       ├── app/
-│       ├── components/
-│       ├── features/
-│       │   ├── projects/
-│       │   ├── tasks/
-│       │   ├── agents/
-│       │   ├── verification/
-│       │   ├── evidence/
-│       │   └── reports/
-│       ├── hooks/
-│       ├── lib/
-│       ├── stores/
-│       └── types/
+├── src/                    React frontend
+│   ├── components/ui/      shadcn/ui primitives
+│   ├── features/           one folder per feature
+│   │   ├── projects/
+│   │   ├── tasks/
+│   │   └── ...             agents, verification, evidence, reports as they are built
+│   ├── lib/                ipc.ts, types.ts, navigation.ts
+│   └── test/
 │
-├── migrations/
-├── docs/
+├── contract/               IPC contract fixtures shared by Rust and TypeScript
+├── migrations/             numbered SQLite migrations
+├── docs/                   architecture, development guide, implementation plan
 ├── Cargo.toml
 └── README.md
 ```
@@ -401,6 +396,7 @@ task_get
 task_update
 task_start
 task_complete
+task_archive
 
 agent_session_start
 agent_session_stop
@@ -691,13 +687,13 @@ SHA-256 hash, storage path, and source metadata. Hashes detect later
 changes to stored artifacts; they do not prove that the original command
 or environment was trustworthy.
 
-Suggested storage layout:
+Storage layout (the database exists today; `evidence/` and `logs/` arrive
+in Phases 5 and 6):
 
 ``` text
 %LOCALAPPDATA%/
 └── Verity/
-    ├── database/
-    │   └── app.db
+    ├── verity.db            (plus -wal and -shm while open)
     ├── evidence/
     │   └── {task-id}/
     │       └── {verification-run-id}/
@@ -715,27 +711,17 @@ Suggested storage layout:
 Use feature-oriented React modules:
 
 ``` text
-frontend/src/
-├── app/
-│   ├── App.tsx
-│   ├── router.tsx
-│   └── providers.tsx
-├── features/
-│   ├── projects/
-│   ├── tasks/
-│   ├── agents/
-│   ├── verification/
-│   ├── evidence/
-│   └── reports/
-├── components/
-│   ├── ui/
-│   ├── layout/
-│   └── shared/
-├── stores/
-├── lib/
-├── types/
-└── hooks/
+src/
+├── features/        one folder per feature (projects, tasks; later agents,
+│                    verification, evidence, reports)
+├── components/ui/   shadcn/ui primitives
+├── lib/             ipc.ts, types.ts, navigation.ts
+└── test/
 ```
+
+There is no router. Navigation is Zustand state (`src/lib/navigation.ts`),
+which fits the single-window project-then-task flow. If deep links are
+ever needed, use `HashRouter`, since the packaged app has no server.
 
 ### Main screens
 
@@ -753,97 +739,18 @@ backend data. SQLite remains the source of truth for application data.
 
 ------------------------------------------------------------------------
 
-## 9. Implementation sequence
+## 9. Implementation sequence and priorities
 
-Build vertically: each phase should produce a usable workflow.
+Build vertically: each phase should produce a usable workflow. The phases, their task-level checklists and their completion criteria live in [implementation-plan.md](implementation-plan.md), which is the only place progress is tracked. The priority matrix (P0 to P3) and the list of what is out of scope for the MVP live there too.
 
-### Phase 1 --- Desktop foundation
+The sequence, for orientation:
 
--   Initialize Tauri 2 + React + TypeScript.
--   Set up Cargo workspace and crate boundaries.
--   Add SQLite and migrations.
--   Implement project registration.
--   Detect Git repositories and read basic status.
--   Implement typed IPC commands.
-
-**Deliverable:** A Windows desktop app that can register and inspect
-local Git projects.
-
-### Phase 2 --- Tasks and acceptance criteria
-
--   Implement Project and Task repositories.
--   Create tasks with acceptance criteria.
--   Implement task lifecycle.
--   Build dashboard and task detail screens.
--   Persist all data locally.
-
-**Deliverable:** Developers can register work before asking an agent to
-implement it.
-
-### Phase 3 --- Git and agent observation
-
--   Capture Git baselines.
--   Track changed files and diffs.
--   Add filesystem watcher.
--   Implement Claude Code and OpenCode detection.
--   Associate sessions with tasks.
--   Add worktree creation and cleanup.
-
-**Deliverable:** A task has a traceable working session and change set.
-
-### Phase 4 --- Verification engine
-
--   Implement verification profiles.
--   Implement process runner.
--   Add typecheck, lint, test, and build checks.
--   Stream output through Tauri events.
--   Implement cancellation and timeouts.
--   Persist verification results.
-
-**Deliverable:** Independently execute project checks and collect
-evidence.
-
-### Phase 5 --- Proof reports
-
--   Map checks to acceptance criteria.
--   Support manual criterion review.
--   Calculate final verdicts.
--   Persist evidence and SHA-256 hashes.
--   Generate proof reports.
--   Export reports as Markdown and JSON.
-
-**Deliverable:** An evidence-backed report explaining what passed,
-failed, or remains unverified.
-
-### Phase 6 --- Product hardening
-
--   Process permissions and safety controls.
--   Recover interrupted verification runs.
--   Test Windows path and process edge cases.
--   Handle large repositories and output logs.
--   Add diagnostics and structured logging.
--   Package and sign Windows installers.
-
-**Deliverable:** A stable Windows MVP ready for external users.
-
-### Priority matrix
-
-  Priority   Capability                                Target
-  ---------- ----------------------------------------- --------
-  P0         Project and task management               MVP
-  P0         Acceptance criteria                       MVP
-  P0         Git change tracking                       MVP
-  P0         Verification profiles                     MVP
-  P0         Safe process execution                    MVP
-  P0         Evidence collection                       MVP
-  P0         Proof reports                             MVP
-  P1         Claude Code integration                   MVP
-  P1         OpenCode integration                      MVP
-  P1         Git worktree isolation                    MVP
-  P2         Additional agent integrations             Later
-  P2         AI-assisted requirement mapping           Later
-  P2         Visual UI verification                    Later
-  P3         Cloud synchronization and collaboration   Later
+1.  **Desktop foundation:** Tauri shell, workspace, SQLite, project registration, Git inspection, typed IPC.
+2.  **Tasks and acceptance criteria.**
+3.  **Git and agent observation:** baselines, diffs, file watching, agent detection, worktrees.
+4.  **Verification engine:** profiles, process runner, checks, streamed output.
+5.  **Evidence and proof reports.**
+6.  **Product hardening.**
 
 ------------------------------------------------------------------------
 
@@ -877,17 +784,7 @@ failed, or remains unverified.
 
 ## 12. MVP definition of done
 
--   [ ] Register a local Git repository.
--   [ ] Create a task with explicit acceptance criteria.
--   [ ] Associate a coding agent session with the task.
--   [ ] Track changes made during that session.
--   [ ] Start independent verification.
--   [ ] Execute configured checks safely.
--   [ ] View live verification progress and logs.
--   [ ] See which criteria passed, failed, or remain unverified.
--   [ ] Inspect the evidence behind each result.
--   [ ] Export a proof report without internet access.
--   [ ] Reopen the app and inspect previous reports.
+The checklist is in [implementation-plan.md](implementation-plan.md#mvp-definition-of-done). It is verified against the running app, not the code.
 
 ## Final recommendation
 
