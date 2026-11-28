@@ -1,0 +1,12 @@
+[package]
+name = "verity-application"
+description = "Use cases and orchestration across domain and infrastructure."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+verity-domain.workspace = true
+thiserror.workspace = true
+anyhow.workspace = true

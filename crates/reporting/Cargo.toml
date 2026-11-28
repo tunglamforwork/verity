@@ -1,0 +1,12 @@
+[package]
+name = "verity-reporting"
+description = "Generates proof reports and export formats."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+verity-domain.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

@@ -1,0 +1,13 @@
+[package]
+name = "verity-process-runner"
+description = "Safe process execution, cancellation, timeouts and output streaming."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+verity-domain.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+thiserror.workspace = true

@@ -1,0 +1,12 @@
+[package]
+name = "verity-git"
+description = "Git status, diffs, commits, branches and worktree lifecycle (Git CLI)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+verity-domain.workspace = true
+tokio.workspace = true
+thiserror.workspace = true

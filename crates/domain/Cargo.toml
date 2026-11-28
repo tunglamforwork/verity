@@ -1,0 +1,13 @@
+[package]
+name = "verity-domain"
+description = "Entities, value objects, enums and domain rules. No infrastructure dependencies."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+chrono.workspace = true
+uuid.workspace = true
+thiserror.workspace = true

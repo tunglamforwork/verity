@@ -1,0 +1,13 @@
+[package]
+name = "verity-storage"
+description = "SQLite connection, migrations, repositories and persistence."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+verity-domain.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
+thiserror.workspace = true

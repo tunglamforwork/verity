@@ -1,0 +1,15 @@
+[package]
+name = "verity-filesystem"
+description = "File watching, change detection, debouncing and metadata snapshots."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+verity-domain.workspace = true
+notify.workspace = true
+ignore.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+thiserror.workspace = true
