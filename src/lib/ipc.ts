@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
   ERROR_CODES,
+  type ChangeSetDto,
   type ChangesDetectedEvent,
   type Command,
   type CreateProjectRequest,
@@ -10,6 +11,12 @@ import {
   type ProjectDetailsDto,
   type ProjectDto,
   type RemoveWorktreeRequest,
+  type SessionCandidateDto,
+  type SessionDto,
+  type SessionUpdatedEvent,
+  type StartSessionRequest,
+  type StopSessionRequest,
+  type StoppedSessionDto,
   type TaskDto,
   type UpdateTaskRequest,
   type WorktreeDto,
@@ -98,6 +105,8 @@ async function call<T>(command: Command, args?: Record<string, unknown>): Promis
 export const events = {
   onChangesDetected: (handler: (event: ChangesDetectedEvent) => void): Promise<UnlistenFn> =>
     listen<ChangesDetectedEvent>("project:changes_detected", (e) => handler(e.payload)),
+  onSessionUpdated: (handler: (event: SessionUpdatedEvent) => void): Promise<UnlistenFn> =>
+    listen<SessionUpdatedEvent>("agent:session_updated", (e) => handler(e.payload)),
 };
 
 /** One typed function per backend command. Components never call `invoke`. */
@@ -122,4 +131,18 @@ export const ipc = {
   /** Fails with `worktree_dirty` when there is unsaved work, unless `force` is set. */
   removeWorktree: (payload: RemoveWorktreeRequest) =>
     call<WorktreeDto>("worktree_remove", { payload }),
+
+  detectSessions: (taskId: string) =>
+    call<SessionCandidateDto[]>("agent_session_detect", { taskId }),
+  startSession: (payload: StartSessionRequest) =>
+    call<SessionDto>("agent_session_start", { payload }),
+  stopSession: (payload: StopSessionRequest) =>
+    call<StoppedSessionDto>("agent_session_stop", { payload }),
+  listSessions: (taskId: string) => call<SessionDto[]>("agent_session_list", { taskId }),
+  captureChanges: (sessionId: string) =>
+    call<ChangeSetDto>("change_set_capture", { sessionId }),
+  listChangeSets: (sessionId: string) =>
+    call<ChangeSetDto[]>("change_set_list", { sessionId }),
+  /** Unified patch text. */
+  changeSetDiff: (changeSetId: string) => call<string>("change_set_diff", { changeSetId }),
 };

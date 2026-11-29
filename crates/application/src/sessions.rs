@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 
 use uuid::Uuid;
 use verity_domain::{
-    AgentSession, AgentType, ChangeKind, ChangeSet, ChangedFile, DomainError, Project,
-    SessionStatus, Task,
+    AgentSession, AgentType, AttributionConfidence, ChangeKind, ChangeSet, ChangedFile,
+    DomainError, Project, SessionOrigin, SessionStatus, Task,
 };
 use verity_git::same_path;
 use verity_git::{FileChange, FileChangeKind, GitInspector};
@@ -47,11 +47,12 @@ impl<G: GitInspector> SessionService<G> {
         }
     }
 
-    /// Open a running session for an active task.
+    /// Open a running session for an active task, linked by hand.
     ///
     /// `working_directory` may be anywhere inside the task's repository or
     /// the task's worktree; the work tree's top level is stored. Anything
     /// else (another repository, another task's worktree) is rejected.
+    /// Attribution is `High` in the task's worktree and `Low` elsewhere.
     pub async fn start(
         &self,
         task_id: Uuid,
@@ -59,12 +60,53 @@ impl<G: GitInspector> SessionService<G> {
         working_directory: &Path,
         external_id: Option<String>,
     ) -> ApplicationResult<AgentSession> {
-        let task = self.task(task_id).await?;
-        let root = self.root_for_task(&task, working_directory).await?;
+        self.open(
+            task_id,
+            agent_type,
+            working_directory,
+            external_id,
+            SessionOrigin::Manual,
+        )
+        .await
+    }
 
-        let session = AgentSession::start(&task, agent_type, root, external_id)?;
+    /// Open a running session with the given origin. See [`Self::start`].
+    pub(crate) async fn open(
+        &self,
+        task_id: Uuid,
+        agent_type: AgentType,
+        working_directory: &Path,
+        external_id: Option<String>,
+        origin: SessionOrigin,
+    ) -> ApplicationResult<AgentSession> {
+        let task = self.task(task_id).await?;
+        let place = self.locate(&task, working_directory).await?;
+
+        let session = AgentSession::begin(
+            &task,
+            agent_type,
+            place.root,
+            external_id,
+            AttributionConfidence::for_location(place.in_task_worktree),
+            origin,
+        )?;
         self.sessions.insert(&session).await?;
         Ok(session)
+    }
+
+    /// Where a hand-linked session works when the user names no folder: the
+    /// task's worktree if it has one, else the project root.
+    pub async fn default_directory(&self, task_id: Uuid) -> ApplicationResult<PathBuf> {
+        let task = self.task(task_id).await?;
+        if let Some(wt) = self.worktrees.get(task.id).await? {
+            return Ok(wt.path);
+        }
+        Ok(self.project(task.project_id).await?.root_path)
+    }
+
+    /// Running sessions of every task, oldest first.
+    pub async fn running(&self) -> ApplicationResult<Vec<AgentSession>> {
+        Ok(self.sessions.list_running().await?)
     }
 
     /// `Running → Completed | Failed | Interrupted`.
@@ -99,9 +141,7 @@ impl<G: GitInspector> SessionService<G> {
         let task = self.task(session.task_id).await?;
         let baseline = task.baseline.as_ref().ok_or(DomainError::NoBaseline)?;
         // The folder may have been replaced since the session started.
-        let root = self
-            .root_for_task(&task, &session.working_directory)
-            .await?;
+        let root = self.locate(&task, &session.working_directory).await?.root;
 
         let snapshot = self.git.snapshot(&root, baseline.commit.as_deref()).await?;
         let files = snapshot.files.into_iter().map(changed_file).collect();
@@ -134,7 +174,7 @@ impl<G: GitInspector> SessionService<G> {
             .await?)
     }
 
-    async fn task(&self, id: Uuid) -> ApplicationResult<Task> {
+    pub(crate) async fn task(&self, id: Uuid) -> ApplicationResult<Task> {
         self.tasks
             .get(id)
             .await?
@@ -150,19 +190,34 @@ impl<G: GitInspector> SessionService<G> {
 
     /// The work-tree root containing `dir`, if it is the task's project
     /// repository or the task's own worktree.
-    async fn root_for_task(&self, task: &Task, dir: &Path) -> ApplicationResult<PathBuf> {
+    pub(crate) async fn locate(&self, task: &Task, dir: &Path) -> ApplicationResult<Location> {
         let project = self.project(task.project_id).await?;
         let info = self.git.inspect(dir).await?;
         if same_path(&info.root, &project.root_path) {
-            return Ok(info.root);
+            return Ok(Location {
+                root: info.root,
+                in_task_worktree: false,
+            });
         }
         if let Some(wt) = self.worktrees.get(task.id).await?
             && same_path(&info.root, &wt.path)
         {
-            return Ok(info.root);
+            return Ok(Location {
+                root: info.root,
+                in_task_worktree: true,
+            });
         }
         Err(ApplicationError::OutsideProject(dir.to_path_buf()))
     }
+}
+
+/// A directory resolved against a task.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Location {
+    /// Top level of the work tree containing it.
+    pub root: PathBuf,
+    /// It is the task's own worktree, not the project's main checkout.
+    pub in_task_worktree: bool,
 }
 
 fn changed_file(f: FileChange) -> ChangedFile {
@@ -183,7 +238,7 @@ fn changed_file(f: FileChange) -> ChangedFile {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::fs;
     use std::process::Command;
 
@@ -195,17 +250,17 @@ mod tests {
     use super::*;
     use crate::{ProjectService, TaskService, WorktreeService};
 
-    struct Fixture {
-        _db_dir: TempDir,
-        _repo_dir: TempDir,
-        root: PathBuf,
-        project: Project,
-        tasks: TaskService<GitCli>,
-        sessions: SessionService<GitCli>,
-        worktrees: WorktreeService<GitCli>,
+    pub(crate) struct Fixture {
+        pub(crate) _db_dir: TempDir,
+        pub(crate) _repo_dir: TempDir,
+        pub(crate) root: PathBuf,
+        pub(crate) project: Project,
+        pub(crate) tasks: TaskService<GitCli>,
+        pub(crate) sessions: SessionService<GitCli>,
+        pub(crate) worktrees: WorktreeService<GitCli>,
     }
 
-    fn git(cwd: &Path, args: &[&str]) {
+    pub(crate) fn git(cwd: &Path, args: &[&str]) {
         let out = Command::new("git")
             .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
             .args(["-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"])
@@ -216,7 +271,7 @@ mod tests {
         assert!(out.status.success(), "git {args:?}: {out:?}");
     }
 
-    fn new_repo(parent: &Path, name: &str) -> PathBuf {
+    pub(crate) fn new_repo(parent: &Path, name: &str) -> PathBuf {
         let root = parent.join(name);
         fs::create_dir_all(&root).unwrap();
         git(&root, &["init", "-q", "-b", "main"]);
@@ -226,7 +281,7 @@ mod tests {
         root
     }
 
-    async fn fixture() -> Fixture {
+    pub(crate) async fn fixture() -> Fixture {
         let db_dir = tempfile::tempdir().unwrap();
         let db = Database::open(&db_dir.path().join("app.db")).await.unwrap();
         let repo_dir = tempfile::tempdir().unwrap();
@@ -261,7 +316,7 @@ mod tests {
         }
     }
 
-    async fn active_task(f: &Fixture) -> Task {
+    pub(crate) async fn active_task(f: &Fixture) -> Task {
         let task = f
             .tasks
             .create(
@@ -345,6 +400,12 @@ mod tests {
             .unwrap();
 
         assert!(same_path(&session.working_directory, &f.project.root_path));
+        assert_eq!(session.attribution, AttributionConfidence::Low);
+        assert_eq!(session.origin, SessionOrigin::Manual);
+        assert!(same_path(
+            &f.sessions.default_directory(task.id).await.unwrap(),
+            &f.project.root_path
+        ));
         assert_eq!(f.sessions.list(task.id).await.unwrap(), vec![session]);
     }
 
@@ -448,6 +509,11 @@ mod tests {
             .await
             .unwrap();
         assert!(same_path(&session.working_directory, &wt.path));
+        assert_eq!(session.attribution, AttributionConfidence::High);
+        assert_eq!(
+            f.sessions.default_directory(task.id).await.unwrap(),
+            wt.path
+        );
 
         // Changes in the worktree are captured; the user's checkout is not.
         fs::write(wt.path.join("agent.txt"), "a\n").unwrap();

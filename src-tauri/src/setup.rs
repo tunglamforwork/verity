@@ -47,6 +47,9 @@ pub fn init(app: &mut App) -> Result<(), Box<dyn Error>> {
     // up the window.
     let handle = app.handle().clone();
     tauri::async_runtime::spawn(async move { watch::watch_all(&handle).await });
+
+    // Notice agent processes that exit, for the life of the app.
+    tauri::async_runtime::spawn(crate::ipc::reconcile_sessions(app.handle().clone()));
     Ok(())
 }
 

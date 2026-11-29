@@ -6,10 +6,24 @@
 import errorFixture from "../../contract/error.json";
 import eventsFixture from "../../contract/events.json";
 import projectFixture from "../../contract/project.json";
+import sessionFixture from "../../contract/session.json";
 import taskFixture from "../../contract/task.json";
 import worktreeFixture from "../../contract/worktree.json";
 import type {
+  AgentType,
+  AttributionConfidence,
   BaselineDto,
+  ChangeKind,
+  ChangeSetDto,
+  ChangedFileDto,
+  SessionCandidateDto,
+  SessionDto,
+  SessionOrigin,
+  SessionStatus,
+  SessionUpdatedEvent,
+  StartSessionRequest,
+  StopSessionRequest,
+  StoppedSessionDto,
   ChangesDetectedEvent,
   CreateProjectRequest,
   CreateTaskRequest,
@@ -47,12 +61,34 @@ export type KeyChecks = [
   Assert<Equal<keyof typeof errorFixture.withDetails, keyof ErrorDto>>,
   Assert<Equal<keyof typeof worktreeFixture.worktree, keyof WorktreeDto>>,
   Assert<Equal<keyof typeof eventsFixture.changesDetected, keyof ChangesDetectedEvent>>,
+  Assert<Equal<keyof typeof eventsFixture.sessionUpdated, keyof SessionUpdatedEvent>>,
+  Assert<Equal<keyof typeof sessionFixture.session, keyof SessionDto>>,
+  Assert<Equal<keyof typeof sessionFixture.candidate, keyof SessionCandidateDto>>,
+  Assert<Equal<keyof typeof sessionFixture.changeSet, keyof ChangeSetDto>>,
+  Assert<Equal<keyof (typeof sessionFixture.changeSet.files)[number], keyof ChangedFileDto>>,
+  Assert<Equal<keyof typeof sessionFixture.stopped, keyof StoppedSessionDto>>,
+  // The two start shapes together cover every optional key.
+  Assert<
+    Equal<
+      keyof (typeof sessionFixture.startManualRequest & typeof sessionFixture.startDetectedRequest),
+      keyof StartSessionRequest
+    >
+  >,
+  Assert<Equal<keyof typeof sessionFixture.stopRequest, keyof StopSessionRequest>>,
   Assert<Equal<keyof typeof worktreeFixture.removeRequest, keyof RemoveWorktreeRequest>>,
 ];
 
 // JSON imports widen string literals, so enum-valued fields are narrowed here
 // by hand; `contract.test.ts` checks the actual values against the allowed lists.
 const method = (v: string) => v as VerificationMethod;
+type RawSession = (typeof sessionFixture)["manualSession"] | (typeof sessionFixture)["session"];
+const session = (s: RawSession): SessionDto => ({
+  ...s,
+  agentType: s.agentType as AgentType,
+  status: s.status as SessionStatus,
+  attribution: s.attribution as AttributionConfidence,
+  origin: s.origin as SessionOrigin,
+});
 const criterionInput = (c: { id?: string; description: string; verificationMethod: string }): CriterionInput => ({
   ...c,
   verificationMethod: method(c.verificationMethod),
@@ -75,6 +111,15 @@ export const accepted: {
   errorWithoutDetails: ErrorDto;
   worktree: WorktreeDto;
   changesDetected: ChangesDetectedEvent;
+  sessionUpdated: SessionUpdatedEvent;
+  session: SessionDto;
+  manualSession: SessionDto;
+  candidate: SessionCandidateDto;
+  changeSet: ChangeSetDto;
+  stopped: StoppedSessionDto;
+  startDetected: StartSessionRequest;
+  startManual: StartSessionRequest;
+  stop: StopSessionRequest;
   removeWorktree: RemoveWorktreeRequest;
   removeWorktreeWithoutForce: RemoveWorktreeRequest;
 } = {
@@ -106,6 +151,31 @@ export const accepted: {
   errorWithoutDetails: errorFixture.withoutDetails,
   worktree: worktreeFixture.worktree,
   changesDetected: eventsFixture.changesDetected,
+  sessionUpdated: {
+    ...eventsFixture.sessionUpdated,
+    status: eventsFixture.sessionUpdated.status as SessionStatus,
+  },
+  session: session(sessionFixture.session),
+  manualSession: session(sessionFixture.manualSession),
+  candidate: {
+    ...sessionFixture.candidate,
+    agentType: sessionFixture.candidate.agentType as AgentType,
+    attribution: sessionFixture.candidate.attribution as AttributionConfidence,
+  },
+  changeSet: {
+    ...sessionFixture.changeSet,
+    files: sessionFixture.changeSet.files.map((f) => ({ ...f, kind: f.kind as ChangeKind })),
+  },
+  stopped: { ...sessionFixture.stopped, session: session(sessionFixture.stopped.session) },
+  startDetected: {
+    ...sessionFixture.startDetectedRequest,
+    agentType: sessionFixture.startDetectedRequest.agentType as AgentType,
+  },
+  startManual: {
+    ...sessionFixture.startManualRequest,
+    agentType: sessionFixture.startManualRequest.agentType as AgentType,
+  },
+  stop: { ...sessionFixture.stopRequest, status: "failed" },
   removeWorktree: worktreeFixture.removeRequest,
   removeWorktreeWithoutForce: worktreeFixture.removeRequestWithoutForce,
 };

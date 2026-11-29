@@ -12,5 +12,12 @@
   "task_archive",
   "worktree_create",
   "worktree_list",
-  "worktree_remove"
+  "worktree_remove",
+  "agent_session_detect",
+  "agent_session_start",
+  "agent_session_stop",
+  "agent_session_list",
+  "change_set_capture",
+  "change_set_list",
+  "change_set_diff"
 ]

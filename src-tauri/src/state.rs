@@ -3,12 +3,14 @@
 use std::path::Path;
 
 use tauri::{App, Manager};
+use verity_agents::Agents;
 use verity_git::GitCli;
 use verity_storage::{
-    Database, ProjectRepository, StorageError, TaskRepository, WorktreeRepository,
+    ChangeSetRepository, Database, ProjectRepository, SessionRepository, StorageError,
+    TaskRepository, WorktreeRepository,
 };
 
-use crate::ipc::{Projects, Tasks, Worktrees};
+use crate::ipc::{AgentSessions, Projects, Sessions, Tasks, Worktrees};
 
 /// Use-case handles shared by every command. Each is registered separately so
 /// a command asks Tauri for only the service it needs.
@@ -16,6 +18,8 @@ pub struct Services {
     projects: Projects,
     tasks: Tasks,
     worktrees: Worktrees,
+    sessions: Sessions,
+    agents: AgentSessions,
 }
 
 impl Services {
@@ -25,6 +29,14 @@ impl Services {
         let db_path = dir.join("verity.db");
         let db = Database::open(&db_path).await?;
         tracing::info!(path = %db_path.display(), "database ready");
+        let sessions = Sessions::new(
+            SessionRepository::new(&db),
+            ChangeSetRepository::new(&db),
+            TaskRepository::new(&db),
+            ProjectRepository::new(&db),
+            WorktreeRepository::new(&db),
+            GitCli::new(),
+        );
         Ok(Self {
             projects: Projects::new(ProjectRepository::new(&db), GitCli::new()),
             tasks: Tasks::new(
@@ -39,6 +51,8 @@ impl Services {
                 GitCli::new(),
                 dir.join("worktrees"),
             ),
+            agents: AgentSessions::new(sessions.clone(), Agents::for_current_user()),
+            sessions,
         })
     }
 
@@ -46,5 +60,7 @@ impl Services {
         app.manage(self.projects);
         app.manage(self.tasks);
         app.manage(self.worktrees);
+        app.manage(self.sessions);
+        app.manage(self.agents);
     }
 }

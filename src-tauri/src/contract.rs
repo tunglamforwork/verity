@@ -17,12 +17,17 @@ use verity_domain::{CriterionStatus, DomainError, TaskStatus, VerificationMethod
 use verity_git::GitError;
 use verity_storage::StorageError;
 
+use crate::events::{ChangesDetectedEvent, EVENTS, SessionUpdatedEvent};
 use crate::ipc::{
     BaselineDto, CreateProjectRequest, CreateTaskRequest, CriterionDto, IpcError,
     ProjectDetailsDto, ProjectDto, RemoveWorktreeRequest, RepoStatusDto, TaskDto,
     UpdateTaskRequest, WorktreeDto,
 };
-use crate::watch::{ChangesDetectedEvent, EVENTS};
+use crate::ipc::{
+    ChangeSetDto, ChangedFileDto, SessionCandidateDto, SessionDto, SessionOriginDto,
+    StartSessionRequest, StopSessionRequest, StoppedSessionDto,
+};
+use verity_domain::{AgentType, AttributionConfidence, ChangeKind, SessionStatus};
 
 fn fixture(name: &str) -> Value {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -183,6 +188,10 @@ fn error_codes_match_the_contract() {
         ApplicationError::ChangeSetNotFound(id),
         ApplicationError::WorktreeNotFound(id),
         ApplicationError::Git(GitError::WorktreeDirty(PathBuf::new())),
+        ApplicationError::AgentNotDetected {
+            agent_type: AgentType::ClaudeCode,
+            pid: 1,
+        },
         ApplicationError::Domain(DomainError::TaskNotEditable(TaskStatus::Completed)),
         ApplicationError::Domain(DomainError::EmptyTaskTitle),
         ApplicationError::Storage(StorageError::DuplicateProject(String::new())),
@@ -262,4 +271,108 @@ fn event_payloads_and_names_match_the_fixture() {
         truncated: true,
     };
     assert_eq!(to_json(event), fx["changesDetected"]);
+
+    let updated = SessionUpdatedEvent {
+        session_id: uuid("5e551017-0000-4000-8000-000000000001"),
+        task_id: uuid("7d0f9a52-1a64-4c7e-8d0f-2f6a3b9c4e01"),
+        status: SessionStatus::Completed,
+    };
+    assert_eq!(to_json(updated), fx["sessionUpdated"]);
+}
+
+const TASK_ID: &str = "7d0f9a52-1a64-4c7e-8d0f-2f6a3b9c4e01";
+
+fn manual_session() -> SessionDto {
+    SessionDto {
+        id: uuid("5e551017-0000-4000-8000-000000000002"),
+        task_id: uuid(TASK_ID),
+        agent_type: AgentType::Other,
+        working_directory: r"C:\repos\verity".into(),
+        external_id: None,
+        status: SessionStatus::Completed,
+        attribution: AttributionConfidence::Low,
+        origin: SessionOriginDto::Manual,
+        pid: None,
+        started_at: "2026-11-28T10:10:00+00:00".into(),
+        ended_at: Some("2026-11-28T11:00:00+00:00".into()),
+    }
+}
+
+#[test]
+fn session_dtos_serialize_to_the_fixtures() {
+    let fx = fixture("session.json");
+
+    let detected = SessionDto {
+        id: uuid("5e551017-0000-4000-8000-000000000001"),
+        task_id: uuid(TASK_ID),
+        agent_type: AgentType::ClaudeCode,
+        working_directory: r"C:\Users\me\AppData\Local\Verity\worktrees\7d0f9a521a64".into(),
+        external_id: Some("a9e2af3b-fb0e-406d-a7a6-1ac55bad44ec".into()),
+        status: SessionStatus::Running,
+        attribution: AttributionConfidence::High,
+        origin: SessionOriginDto::Detected,
+        pid: Some(5976),
+        started_at: "2026-11-28T10:10:00+00:00".into(),
+        ended_at: None,
+    };
+    assert_eq!(to_json(detected), fx["session"]);
+    assert_eq!(to_json(manual_session()), fx["manualSession"]);
+
+    let candidate = SessionCandidateDto {
+        agent_type: AgentType::OpenCode,
+        pid: 4242,
+        working_directory: r"C:\repos\verity".into(),
+        external_id: None,
+        started_at: None,
+        attribution: AttributionConfidence::Low,
+    };
+    assert_eq!(to_json(candidate), fx["candidate"]);
+
+    let change_set = ChangeSetDto {
+        id: uuid("c5e70000-0000-4000-8000-000000000001"),
+        session_id: uuid("5e551017-0000-4000-8000-000000000001"),
+        base_commit: Some("08b4f15c0ffee0c0ffee0c0ffee0c0ffee0c0ffe".into()),
+        snapshot_tree: "4b825dc642cb6eb9a060e54bf8d69288fbee4904".into(),
+        captured_at: "2026-11-28T10:30:00+00:00".into(),
+        files: vec![
+            ChangedFileDto {
+                path: "assets/logo.png".into(),
+                old_path: None,
+                kind: ChangeKind::Added,
+                additions: None,
+                deletions: None,
+            },
+            ChangedFileDto {
+                path: "src/login.rs".into(),
+                old_path: Some("src/auth.rs".into()),
+                kind: ChangeKind::Renamed,
+                additions: Some(12),
+                deletions: Some(3),
+            },
+        ],
+    };
+    assert_eq!(to_json(change_set), fx["changeSet"]);
+
+    let stopped = StoppedSessionDto {
+        session: manual_session(),
+        final_change_set: None,
+        capture_error: Some(r"path does not exist or is not a directory: C:\repos\verity".into()),
+    };
+    assert_eq!(to_json(stopped), fx["stopped"]);
+}
+
+#[test]
+fn session_request_fixtures_are_accepted() {
+    let fx = fixture("session.json");
+    let detected: StartSessionRequest = parse(&fx["startDetectedRequest"]);
+    assert_eq!(detected.pid, Some(5976));
+    assert!(detected.working_directory.is_none() && detected.external_id.is_none());
+
+    let manual: StartSessionRequest = parse(&fx["startManualRequest"]);
+    assert_eq!(manual.agent_type, AgentType::Other);
+    assert_eq!(manual.pid, None);
+    assert_eq!(manual.external_id.as_deref(), Some("my-run-1"));
+
+    let stop: StopSessionRequest = parse(&fx["stopRequest"]);
+    assert_eq!(stop.status, Some(SessionStatus::Failed));
 }

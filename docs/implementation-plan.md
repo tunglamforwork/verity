@@ -146,12 +146,12 @@ These rules apply to people and to Claude Code alike.
 - [ ] Stop a project's watchers when the project is removed. **Pending:** a project removal command; it should call `Watchers::stop_where(|k| k.project_id == id)`, which is tested.
 
 ### 3.3 Agent adapters
-- [ ] `AgentAdapter` trait in `agents`. Pick an async-trait approach first (native `async fn` in traits does not support `dyn`; decide between generics, `async-trait`, or enum dispatch) and record it under Decisions.
-- [ ] Claude Code adapter: detect running process, working directory, session id where available.
-- [ ] OpenCode adapter: same.
-- [ ] Manual association fallback: user links a session or worktree to a task by hand.
-- [ ] Record attribution confidence: `high` for an isolated worktree, `low` for the current directory.
-- [ ] Commands: `agent_session_start`, `agent_session_stop`, `agent_session_list`. Event `agent:session_updated`.
+- [x] `AgentAdapter` trait in `agents`. Pick an async-trait approach first (native `async fn` in traits does not support `dyn`; decide between generics, `async-trait`, or enum dispatch) and record it under Decisions. Enum dispatch (`Adapter`), recorded below. `Agents` implements `SessionDetector`, the seam the application depends on (tests use a fake).
+- [x] Claude Code adapter: detect running process, working directory, session id where available. Reads Claude Code's live-session registry (`<config dir>/sessions/<pid>.json`: pid, `sessionId`, `cwd`, `startedAt`) in `%CLAUDE_CONFIG_DIR%`, `~/.claude` and `~/.claude-*`, and keeps an entry only if that pid is running and started no later than the session (guards against stale files and pid reuse). Detected a live session on a real install with `CLAUDE_CONFIG_DIR` unset.
+- [x] OpenCode adapter: same. Scans for `opencode` processes and reads their working directory (one session per folder, oldest process wins); the session id is looked up read-only in OpenCode's `opencode.db` (`session.id`, `directory`, `time_updated` only), taking the newest top-level session in that folder active since the process started. Detected a live `opencode serve` process and its folder; the id lookup is tested against a database with the real install's `session` schema.
+- [x] Manual association fallback: user links a session or worktree to a task by hand. `agent_session_start` without a `pid` takes an optional `workingDirectory` (default: the task's worktree, else the project root) and `externalId`; the folder must still be the task's repository or worktree.
+- [x] Record attribution confidence: `high` for an isolated worktree, `low` for the current directory. Migration `0005` adds `attribution`, `origin` (`detected`/`manual`) and `pid` to `agent_sessions`; older rows read as manual and low.
+- [x] Commands: `agent_session_start`, `agent_session_stop`, `agent_session_list`. Event `agent:session_updated`. Also `agent_session_detect` (candidates in the task's folders), and the 3.1 change-set commands `change_set_capture`, `change_set_list`, `change_set_diff`. A detected session is named by pid but looked up again in Verity's own scan (`agent_not_detected` otherwise). Stopping captures the final change set (a failed capture is reported, not fatal). Every 5 s the app ends detected sessions whose process exited (`Completed`, with a final capture) and emits the event.
 
 ### 3.4 Frontend
 - [ ] Live execution screen: session status, detected changes, diff viewer.
@@ -176,7 +176,7 @@ These rules apply to people and to Claude Code alike.
 
 ### 4.2 Verification profiles and approval
 - [ ] Domain: `VerificationProfile`, command (name, program, args, working dir, timeout).
-- [ ] Migration `0005`: profiles, `verification_runs`, `verification_checks`.
+- [ ] Migration `0006`: profiles, `verification_runs`, `verification_checks`.
 - [ ] Approval model: a command must be explicitly approved by the user before first run. Store the approved command hash. Any change re-triggers approval.
 - [ ] Never auto-run scripts discovered in a repo. Detection may *suggest* a profile (for example from `package.json` or `Cargo.toml`), and the user must approve it.
 - [ ] Commands validated to stay inside the project or approved worktree; canonicalize and reject traversal.
@@ -208,7 +208,7 @@ These rules apply to people and to Claude Code alike.
 
 ### 5.1 Evidence
 - [ ] `evidence` crate: write artifacts to `%LOCALAPPDATA%/Verity/evidence/{task}/{run}/`, SHA-256 each file, write `manifest.json`.
-- [ ] Migration `0006`: `evidence`, `proof_reports`.
+- [ ] Migration `0007`: `evidence`, `proof_reports`.
 - [ ] Evidence record: id, originating check, timestamp, hash, path, source metadata.
 - [ ] Re-verify hashes on read. Surface "artifact changed since capture" clearly. Do not claim hashes prove the original run was trustworthy.
 - [ ] Store each change set's patch as evidence. Its `snapshot_tree` is unreferenced in the repository, so Git's garbage collection may eventually prune it.
@@ -326,8 +326,6 @@ Open decisions must be resolved before the phase that needs them. When one is de
 
 | Decision | Needed by | Options / note |
 |---|---|---|
-| Async trait strategy for `AgentAdapter` | Phase 3 | `async-trait`, generics, or enum dispatch. Native `async fn` in traits does not support `dyn`. |
-| Agent detection method per agent | Phase 3 | Process inspection vs reading agent session files. Needs a spike on real Claude Code and OpenCode installs. |
 | Update/distribution channel | Phase 6 | Affects signing and installer choice. |
 | Product name / trademark check | Before public release | "Verity" is a working name. |
 
@@ -337,6 +335,8 @@ Open decisions must be resolved before the phase that needs them. When one is de
 |---|---|
 | TS types from Rust schemas, or hand-written + CI contract check | Hand-written + contract check (`contract/` fixtures, Rust and `tsc` both verify). Revisit generation with `tauri-specta` when DTOs multiply. |
 | Where `migrations/` lives | Repo root. |
+| Async trait strategy for `AgentAdapter` | Enum dispatch: native `async fn` in the trait, and an `Adapter` enum that matches on the closed set of agents. No extra crate, no boxing. The application depends on the `SessionDetector` trait (implemented by `Agents`) as a generic, like `GitInspector`. |
+| Agent detection method per agent | Both, per agent, after a spike on real installs. Claude Code: its own session files (`sessions/<pid>.json` gives pid, cwd and session id), confirmed against the live process's start time. OpenCode keeps no per-process file, so: process inspection (`sysinfo`, name and working directory) plus a read-only lookup of the session id in its SQLite database. |
 | Worktree default location | Inside the app-data dir: `%LOCALAPPDATA%/Verity/worktrees/<12 hex digits of the task id>`. Verity owns the folder, so cleanup never touches the user's tree, and the path stays short (about 60 characters for a typical profile). A sibling of the repository would be easier to find in an editor but scatters folders the user did not create. |
 | Repository traits: in `domain` or `application` | `application` (ports); `storage` and `git` implement them. |
 | Router choice | No router. Zustand holds the selected project and view (`src/lib/navigation.ts`); TanStack Query holds data. If deep links are ever needed, use `HashRouter`, since the packaged app has no server. |

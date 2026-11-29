@@ -131,7 +131,7 @@ export interface RemoveWorktreeRequest {
 }
 
 /** Events the backend emits (see `src-tauri/src/watch.rs`). */
-export const EVENTS = ["project:changes_detected"] as const;
+export const EVENTS = ["project:changes_detected", "agent:session_updated"] as const;
 
 export type EventName = (typeof EVENTS)[number];
 
@@ -151,6 +151,110 @@ export interface ChangesDetectedEvent {
   truncated: boolean;
 }
 
+export const AGENT_TYPES = ["claude_code", "open_code", "other"] as const;
+export const SESSION_STATUSES = ["running", "completed", "failed", "interrupted"] as const;
+export const ATTRIBUTIONS = ["high", "low"] as const;
+export const SESSION_ORIGINS = ["detected", "manual"] as const;
+export const CHANGE_KINDS = [
+  "added",
+  "modified",
+  "deleted",
+  "renamed",
+  "copied",
+  "type_changed",
+] as const;
+
+export type AgentType = (typeof AGENT_TYPES)[number];
+export type SessionStatus = (typeof SESSION_STATUSES)[number];
+/**
+ * `high` only when the session works in the task's own worktree; `low` in
+ * the project's main checkout, where other edits mix in. Always show it.
+ */
+export type AttributionConfidence = (typeof ATTRIBUTIONS)[number];
+export type SessionOrigin = (typeof SESSION_ORIGINS)[number];
+export type ChangeKind = (typeof CHANGE_KINDS)[number];
+
+/** One stretch of agent work on a task. */
+export interface SessionDto {
+  id: string;
+  taskId: string;
+  agentType: AgentType;
+  workingDirectory: string;
+  /** The agent's own session id, when it exposes one. */
+  externalId: string | null;
+  status: SessionStatus;
+  attribution: AttributionConfidence;
+  origin: SessionOrigin;
+  /** The agent process, for detected sessions. Informational only. */
+  pid: number | null;
+  startedAt: string;
+  endedAt: string | null;
+}
+
+/** A running agent that could be linked to the task. */
+export interface SessionCandidateDto {
+  agentType: AgentType;
+  pid: number;
+  workingDirectory: string;
+  externalId: string | null;
+  startedAt: string | null;
+  /** What linking it would record. */
+  attribution: AttributionConfidence;
+}
+
+/**
+ * Link a session: either a detected agent by `pid` alone, or by hand with an
+ * optional `workingDirectory` (default: the task's worktree, else the project
+ * root) and `externalId`.
+ */
+export interface StartSessionRequest {
+  taskId: string;
+  agentType: AgentType;
+  pid?: number;
+  workingDirectory?: string;
+  externalId?: string;
+}
+
+export interface StopSessionRequest {
+  sessionId: string;
+  /** Defaults to `completed`. */
+  status?: Exclude<SessionStatus, "running">;
+}
+
+export interface ChangedFileDto {
+  /** Relative, `/`-separated. */
+  path: string;
+  /** For renames and copies. */
+  oldPath: string | null;
+  kind: ChangeKind;
+  /** `null` for binary files. */
+  additions: number | null;
+  deletions: number | null;
+}
+
+/** Changes in a session's folder at one moment, measured against the task baseline. */
+export interface ChangeSetDto {
+  id: string;
+  sessionId: string;
+  baseCommit: string | null;
+  snapshotTree: string;
+  capturedAt: string;
+  files: ChangedFileDto[];
+}
+
+/** A stopped session and its final change set; the stop stands even if the capture failed. */
+export interface StoppedSessionDto {
+  session: SessionDto;
+  finalChangeSet: ChangeSetDto | null;
+  captureError: string | null;
+}
+
+export interface SessionUpdatedEvent {
+  sessionId: string;
+  taskId: string;
+  status: SessionStatus;
+}
+
 /** Error shape every failing command rejects with. */
 export interface ErrorDto {
   /** One of {@link ERROR_CODES}; typed loosely because it arrives over the wire. */
@@ -163,6 +267,7 @@ export interface ErrorDto {
 
 /** Codes the backend promises (see `From<ApplicationError> for IpcError`). Never rename one. */
 export const ERROR_CODES = [
+  "agent_not_detected",
   "change_set_not_found",
   "duplicate_project",
   "git_error",
@@ -198,6 +303,13 @@ export const COMMANDS = [
   "worktree_create",
   "worktree_list",
   "worktree_remove",
+  "agent_session_detect",
+  "agent_session_start",
+  "agent_session_stop",
+  "agent_session_list",
+  "change_set_capture",
+  "change_set_list",
+  "change_set_diff",
 ] as const;
 
 export type Command = (typeof COMMANDS)[number];

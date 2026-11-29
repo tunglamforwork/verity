@@ -12,6 +12,6 @@ pub use change_set::{Baseline, ChangeKind, ChangeSet, ChangedFile, validate_obje
 pub use criterion::{AcceptanceCriterion, CriterionDraft, CriterionStatus, VerificationMethod};
 pub use error::{DomainError, DomainResult};
 pub use project::Project;
-pub use session::{AgentSession, AgentType, SessionStatus};
+pub use session::{AgentSession, AgentType, AttributionConfidence, SessionOrigin, SessionStatus};
 pub use task::{Task, TaskStatus};
 pub use worktree::TaskWorktree;
