@@ -35,9 +35,16 @@ fn commit_file(dir: &Path, name: &str) {
     git(dir, &["commit", "-q", "-m", "commit"]);
 }
 
-/// Compare paths ignoring case and separator style (Windows is case-insensitive).
+/// Compare paths as the filesystem sees them. Both sides are canonicalized
+/// first, because `%TEMP%` can be an 8.3 short path (`C:\Users\RUNNER~1\...` on
+/// GitHub's Windows runners) while Git reports the long form. Then case,
+/// separator style and the `\\?\` verbatim prefix are ignored.
 fn same_path(a: &Path, b: &Path) -> bool {
-    let norm = |p: &Path| p.to_string_lossy().to_lowercase().replace('\\', "/");
+    let norm = |p: &Path| {
+        let p = fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        let s = p.to_string_lossy().to_lowercase().replace('\\', "/");
+        s.strip_prefix("//?/").map(str::to_owned).unwrap_or(s)
+    };
     norm(a) == norm(b)
 }
 
