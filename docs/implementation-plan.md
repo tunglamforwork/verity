@@ -97,7 +97,7 @@ These rules apply to people and to Claude Code alike.
 - [x] Project detail shows live branch, HEAD and dirty status through `project_get` (`ProjectService::status`), with a `statusError` when the folder has moved.
 
 ### 1.7 Tooling
-- [ ] CI (GitHub Actions, `windows-latest`): `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test --workspace`, `pnpm build`, `pnpm test`. Written in `.github/workflows/ci.yml`; every step passes locally. `pnpm test` is included because it holds the runtime half of the IPC contract check. **Pending:** first green run on GitHub.
+- [x] CI (GitHub Actions, `windows-latest`): `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test --workspace`, `pnpm build`, `pnpm test`, in `.github/workflows/ci.yml`. `pnpm test` is included because it holds the runtime half of the IPC contract check. First green run: #7, which fixed the git tests that broke because the runner's `%TEMP%` is an 8.3 short path (tests compare canonicalized paths).
 - [x] Replace template `README.md` with setup instructions (see arch doc §11), including how the IPC contract check works.
 
 **Done when:** the app launches, you pick a folder, it appears in the list after restart, and a non-Git folder is rejected with a readable error.
