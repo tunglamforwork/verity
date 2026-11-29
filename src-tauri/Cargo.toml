@@ -26,6 +26,7 @@ verity-application.workspace = true
 verity-domain.workspace = true
 verity-git.workspace = true
 verity-storage.workspace = true
+verity-filesystem.workspace = true
 
 serde.workspace = true
 serde_json.workspace = true

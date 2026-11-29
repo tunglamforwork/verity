@@ -20,6 +20,8 @@ use verity_domain::{
 use verity_git::{GitCli, GitError, RepoInfo};
 use verity_storage::StorageError;
 
+use crate::watch;
+
 pub type Projects = ProjectService<GitCli>;
 pub type Tasks = TaskService<GitCli>;
 pub type Worktrees = WorktreeService<GitCli>;
@@ -163,10 +165,13 @@ pub struct ProjectDetailsDto {
 
 #[tauri::command]
 pub async fn project_create(
+    app: AppHandle,
     projects: State<'_, Projects>,
     payload: CreateProjectRequest,
 ) -> Result<ProjectDto, IpcError> {
-    Ok(projects.register(&payload.path, payload.name).await?.into())
+    let project = projects.register(&payload.path, payload.name).await?;
+    watch::watch(&app, project.id, &project.root_path).await;
+    Ok(project.into())
 }
 
 /// Ask the user for a folder with the native dialog.
@@ -465,10 +470,15 @@ pub struct RemoveWorktreeRequest {
 /// Create the task's worktree from its baseline commit.
 #[tauri::command]
 pub async fn worktree_create(
+    app: AppHandle,
     worktrees: State<'_, Worktrees>,
+    tasks: State<'_, Tasks>,
     task_id: Uuid,
 ) -> Result<WorktreeDto, IpcError> {
-    Ok(worktrees.create(task_id).await?.into())
+    let worktree = worktrees.create(task_id).await?;
+    let project_id = tasks.get(task_id).await?.project_id;
+    watch::watch(&app, project_id, &worktree.path).await;
+    Ok(worktree.into())
 }
 
 /// Worktrees of a project's tasks, newest first.
@@ -488,13 +498,24 @@ pub async fn worktree_list(
 /// Delete the task's worktree folder; its branch is kept.
 #[tauri::command]
 pub async fn worktree_remove(
+    app: AppHandle,
     worktrees: State<'_, Worktrees>,
+    tasks: State<'_, Tasks>,
     payload: RemoveWorktreeRequest,
 ) -> Result<WorktreeDto, IpcError> {
-    Ok(worktrees
-        .remove(payload.task_id, payload.force)
-        .await?
-        .into())
+    let project_id = tasks.get(payload.task_id).await?.project_id;
+    let Some(existing) = worktrees.get(payload.task_id).await? else {
+        return Err(ApplicationError::WorktreeNotFound(payload.task_id).into());
+    };
+    // Release the watcher's handle on the folder before deleting it.
+    watch::unwatch(&app, project_id, &existing.path).await;
+    match worktrees.remove(payload.task_id, payload.force).await {
+        Ok(removed) => Ok(removed.into()),
+        Err(err) => {
+            watch::watch(&app, project_id, &existing.path).await;
+            Err(err.into())
+        }
+    }
 }
 
 #[cfg(test)]

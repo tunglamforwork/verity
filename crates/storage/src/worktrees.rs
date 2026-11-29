@@ -63,16 +63,23 @@ impl WorktreeRepository {
         .collect()
     }
 
-    /// Every worktree Verity knows about, for starting file watchers.
-    pub async fn list_all(&self) -> StorageResult<Vec<TaskWorktree>> {
+    /// Every worktree Verity knows about with its task's project id, for
+    /// starting file watchers.
+    pub async fn list_all(&self) -> StorageResult<Vec<(Uuid, TaskWorktree)>> {
         sqlx::query(
-            "SELECT task_id, path, branch, created_at FROM task_worktrees \
-             ORDER BY created_at DESC, task_id",
+            "SELECT t.project_id, w.task_id, w.path, w.branch, w.created_at \
+             FROM task_worktrees w JOIN tasks t ON t.id = w.task_id \
+             ORDER BY w.created_at DESC, w.task_id",
         )
         .fetch_all(&self.pool)
         .await?
         .iter()
-        .map(worktree_from_row)
+        .map(|row| {
+            Ok((
+                parse_uuid(row.try_get("project_id")?, "worktree project id")?,
+                worktree_from_row(row)?,
+            ))
+        })
         .collect()
     }
 
@@ -133,7 +140,7 @@ mod tests {
             repo.list_by_project(task.project_id).await.unwrap(),
             vec![wt.clone()]
         );
-        assert_eq!(repo.list_all().await.unwrap(), vec![wt]);
+        assert_eq!(repo.list_all().await.unwrap(), vec![(task.project_id, wt)]);
 
         assert!(repo.delete(task.id).await.unwrap());
         assert!(!repo.delete(task.id).await.unwrap());

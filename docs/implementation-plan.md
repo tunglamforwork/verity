@@ -140,9 +140,10 @@ These rules apply to people and to Claude Code alike.
 - [x] Worktree lifecycle in `git`: create per task, list, remove, prune. Refuse to delete a worktree with unsaved changes unless told to. `GitWorktrees` (`worktree_add`, `worktree_list`, `worktree_remove`, `worktree_prune`) on `GitCli`; removal refuses modified, staged or untracked files with `WorktreeDirty` unless forced, never touches the main work tree, and keeps the branch. Branch names are checked before reaching Git. `TaskWorktree` (domain), migration `0004` (`task_worktrees`, one per task), `WorktreeRepository` and `WorktreeService` (create from the task's baseline commit under `%LOCALAPPDATA%/Verity/worktrees/<12 hex of task id>` on branch `verity/task-<same>`, list with a `missing` flag, remove). A session may now work in its task's worktree, and in no other task's. Commands `worktree_create`, `worktree_list`, `worktree_remove` (error codes `worktree_dirty`, `worktree_not_found`).
 
 ### 3.2 Filesystem observer
-- [ ] `notify` watcher with `ignore`-based filtering (`.git`, `node_modules`, `target`, and so on) and debouncing.
-- [ ] Event `project:changes_detected` with a changed-file summary.
-- [ ] Stop watchers cleanly on project removal and app exit.
+- [x] `notify` watcher with `ignore`-based filtering (`.git`, `node_modules`, `target`, and so on) and debouncing. `verity-filesystem`: `Watcher` (recursive, bounded event buffer, summary after 400 ms of quiet or at most 2 s into a burst, at most 200 paths with `truncated` set beyond that or when events were dropped), `PathFilter` (fixed directory names at any depth plus the root `.gitignore`, reloaded when it changes; nested `.gitignore` files are not read) and `WatcherRegistry`. Tested against real temp folders.
+- [x] Event `project:changes_detected` with a changed-file summary (`projectId`, `root`, `paths`, `totalChanged`, `truncated`; fixture `contract/events.json`, TS `events.onChangesDetected`). Every project root and task worktree is watched from startup, new projects and worktrees when created. Seen firing in the running app.
+- [x] Stop watchers cleanly on app exit (`RunEvent::Exit` stops and awaits every watcher; seen in the running app), and before a task worktree is deleted.
+- [ ] Stop a project's watchers when the project is removed. **Pending:** a project removal command; it should call `Watchers::stop_where(|k| k.project_id == id)`, which is tested.
 
 ### 3.3 Agent adapters
 - [ ] `AgentAdapter` trait in `agents`. Pick an async-trait approach first (native `async fn` in traits does not support `dyn`; decide between generics, `async-trait`, or enum dispatch) and record it under Decisions.
