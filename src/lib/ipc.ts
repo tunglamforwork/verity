@@ -7,8 +7,10 @@ import {
   type ErrorCode,
   type ProjectDetailsDto,
   type ProjectDto,
+  type RemoveWorktreeRequest,
   type TaskDto,
   type UpdateTaskRequest,
+  type WorktreeDto,
 } from "./types";
 
 export * from "./types";
@@ -106,4 +108,10 @@ export const ipc = {
   startTask: (taskId: string) => call<TaskDto>("task_start", { taskId }),
   completeTask: (taskId: string) => call<TaskDto>("task_complete", { taskId }),
   archiveTask: (taskId: string) => call<TaskDto>("task_archive", { taskId }),
+
+  createWorktree: (taskId: string) => call<WorktreeDto>("worktree_create", { taskId }),
+  listWorktrees: (projectId: string) => call<WorktreeDto[]>("worktree_list", { projectId }),
+  /** Fails with `worktree_dirty` when there is unsaved work, unless `force` is set. */
+  removeWorktree: (payload: RemoveWorktreeRequest) =>
+    call<WorktreeDto>("worktree_remove", { payload }),
 };

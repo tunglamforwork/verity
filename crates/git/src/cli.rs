@@ -72,7 +72,7 @@ impl GitCli {
         self
     }
 
-    async fn run(&self, cwd: Option<&Path>, args: &[&str]) -> GitResult<Output> {
+    pub(crate) async fn run(&self, cwd: Option<&Path>, args: &[&str]) -> GitResult<Output> {
         self.run_with_env(cwd, args, &[]).await
     }
 
@@ -321,20 +321,20 @@ impl GitInspector for GitCli {
     }
 }
 
-struct Output {
-    command: String,
-    code: Option<i32>,
-    stdout: Vec<u8>,
-    stderr: String,
+pub(crate) struct Output {
+    pub(crate) command: String,
+    pub(crate) code: Option<i32>,
+    pub(crate) stdout: Vec<u8>,
+    pub(crate) stderr: String,
 }
 
 impl Output {
-    fn stdout_lossy(&self) -> String {
+    pub(crate) fn stdout_lossy(&self) -> String {
         String::from_utf8_lossy(&self.stdout).into_owned()
     }
 
     /// Stdout as trimmed UTF-8; paths and names must not be silently mangled.
-    fn stdout_text(&self) -> GitResult<String> {
+    pub(crate) fn stdout_text(&self) -> GitResult<String> {
         std::str::from_utf8(&self.stdout)
             .map(|s| s.trim().to_owned())
             .map_err(|e| GitError::InvalidOutput {
@@ -345,14 +345,14 @@ impl Output {
 
     /// Stdout as UTF-8, untrimmed: NUL-separated output must keep its exact
     /// separators.
-    fn stdout_text_raw(&self) -> GitResult<String> {
+    pub(crate) fn stdout_text_raw(&self) -> GitResult<String> {
         String::from_utf8(self.stdout.clone()).map_err(|e| GitError::InvalidOutput {
             command: self.command.clone(),
             detail: e.to_string(),
         })
     }
 
-    fn into_failure(self) -> GitError {
+    pub(crate) fn into_failure(self) -> GitError {
         GitError::CommandFailed {
             command: self.command,
             code: self.code,
@@ -360,7 +360,7 @@ impl Output {
         }
     }
 
-    fn into_success(self) -> GitResult<Self> {
+    pub(crate) fn into_success(self) -> GitResult<Self> {
         if self.code == Some(0) {
             Ok(self)
         } else {
@@ -370,12 +370,12 @@ impl Output {
 }
 
 /// Git prints `C:/Users/me/repo` on Windows; rebuild it with native separators.
-fn normalize_path(raw: &str) -> PathBuf {
+pub(crate) fn normalize_path(raw: &str) -> PathBuf {
     Path::new(raw).components().collect()
 }
 
 /// Accept only a full SHA-1 or SHA-256 object id in hexadecimal.
-fn check_object_id(id: &str) -> GitResult<()> {
+pub(crate) fn check_object_id(id: &str) -> GitResult<()> {
     if matches!(id.len(), 40 | 64) && id.bytes().all(|b| b.is_ascii_hexdigit()) {
         Ok(())
     } else {

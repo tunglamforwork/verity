@@ -1,0 +1,16 @@
+{
+  "worktree": {
+    "taskId": "7d0f9a52-1a64-4c7e-8d0f-2f6a3b9c4e01",
+    "path": "C:\\Users\\me\\AppData\\Local\\Verity\\worktrees\\7d0f9a521a64",
+    "branch": "verity/task-7d0f9a521a64",
+    "createdAt": "2026-11-28T10:05:00+00:00",
+    "missing": false
+  },
+  "removeRequest": {
+    "taskId": "7d0f9a52-1a64-4c7e-8d0f-2f6a3b9c4e01",
+    "force": true
+  },
+  "removeRequestWithoutForce": {
+    "taskId": "7d0f9a52-1a64-4c7e-8d0f-2f6a3b9c4e01"
+  }
+}

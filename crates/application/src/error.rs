@@ -22,8 +22,14 @@ pub enum ApplicationError {
     #[error("change set not found: {0}")]
     ChangeSetNotFound(Uuid),
 
+    #[error("task {0} already has a worktree")]
+    WorktreeExists(Uuid),
+
+    #[error("task {0} has no worktree")]
+    WorktreeNotFound(Uuid),
+
     /// A directory that is not inside the task's registered repository.
-    #[error("not inside the task's project repository: {}", .0.display())]
+    #[error("not inside the task's project repository or its worktree: {}", .0.display())]
     OutsideProject(PathBuf),
 
     #[error(transparent)]

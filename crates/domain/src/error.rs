@@ -80,4 +80,13 @@ pub enum DomainError {
 
     #[error("agent session {session} does not belong to task {task}")]
     SessionNotInTask { session: Uuid, task: Uuid },
+
+    #[error("worktree path must be absolute: {0}")]
+    WorktreePathNotAbsolute(String),
+
+    #[error("worktree path must not contain `..` segments: {0}")]
+    WorktreePathTraversal(String),
+
+    #[error("worktree branch must not be empty")]
+    EmptyWorktreeBranch,
 }

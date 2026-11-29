@@ -112,6 +112,24 @@ export interface UpdateTaskRequest {
   criteria: CriterionInput[];
 }
 
+/** The Git worktree Verity created for a task: a separate checkout of its baseline. Not a sandbox. */
+export interface WorktreeDto {
+  taskId: string;
+  /** Absolute, platform-native path. */
+  path: string;
+  /** Created from the task's baseline commit; kept when the worktree is removed. */
+  branch: string;
+  createdAt: string;
+  /** The folder, or Git's record of it, is gone. Removing it cleans up. */
+  missing: boolean;
+}
+
+export interface RemoveWorktreeRequest {
+  taskId: string;
+  /** Delete despite uncommitted or untracked changes. Ask the person first. */
+  force?: boolean;
+}
+
 /** Error shape every failing command rejects with. */
 export interface ErrorDto {
   /** One of {@link ERROR_CODES}; typed loosely because it arrives over the wire. */
@@ -137,6 +155,8 @@ export const ERROR_CODES = [
   "session_not_found",
   "storage_error",
   "task_not_found",
+  "worktree_dirty",
+  "worktree_not_found",
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];
@@ -154,6 +174,9 @@ export const COMMANDS = [
   "task_start",
   "task_complete",
   "task_archive",
+  "worktree_create",
+  "worktree_list",
+  "worktree_remove",
 ] as const;
 
 export type Command = (typeof COMMANDS)[number];

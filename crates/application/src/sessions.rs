@@ -5,8 +5,11 @@ use verity_domain::{
     AgentSession, AgentType, ChangeKind, ChangeSet, ChangedFile, DomainError, Project,
     SessionStatus, Task,
 };
+use verity_git::same_path;
 use verity_git::{FileChange, FileChangeKind, GitInspector};
-use verity_storage::{ChangeSetRepository, ProjectRepository, SessionRepository, TaskRepository};
+use verity_storage::{
+    ChangeSetRepository, ProjectRepository, SessionRepository, TaskRepository, WorktreeRepository,
+};
 
 use crate::error::{ApplicationError, ApplicationResult};
 
@@ -21,6 +24,7 @@ pub struct SessionService<G> {
     change_sets: ChangeSetRepository,
     tasks: TaskRepository,
     projects: ProjectRepository,
+    worktrees: WorktreeRepository,
     git: G,
 }
 
@@ -30,6 +34,7 @@ impl<G: GitInspector> SessionService<G> {
         change_sets: ChangeSetRepository,
         tasks: TaskRepository,
         projects: ProjectRepository,
+        worktrees: WorktreeRepository,
         git: G,
     ) -> Self {
         Self {
@@ -37,15 +42,16 @@ impl<G: GitInspector> SessionService<G> {
             change_sets,
             tasks,
             projects,
+            worktrees,
             git,
         }
     }
 
     /// Open a running session for an active task.
     ///
-    /// `working_directory` may be anywhere inside the task's repository; the
-    /// work tree's top level is stored. A directory in any other repository
-    /// is rejected.
+    /// `working_directory` may be anywhere inside the task's repository or
+    /// the task's worktree; the work tree's top level is stored. Anything
+    /// else (another repository, another task's worktree) is rejected.
     pub async fn start(
         &self,
         task_id: Uuid,
@@ -54,8 +60,7 @@ impl<G: GitInspector> SessionService<G> {
         external_id: Option<String>,
     ) -> ApplicationResult<AgentSession> {
         let task = self.task(task_id).await?;
-        let project = self.project(task.project_id).await?;
-        let root = self.root_in_project(&project, working_directory).await?;
+        let root = self.root_for_task(&task, working_directory).await?;
 
         let session = AgentSession::start(&task, agent_type, root, external_id)?;
         self.sessions.insert(&session).await?;
@@ -94,9 +99,8 @@ impl<G: GitInspector> SessionService<G> {
         let task = self.task(session.task_id).await?;
         let baseline = task.baseline.as_ref().ok_or(DomainError::NoBaseline)?;
         // The folder may have been replaced since the session started.
-        let project = self.project(task.project_id).await?;
         let root = self
-            .root_in_project(&project, &session.working_directory)
+            .root_for_task(&task, &session.working_directory)
             .await?;
 
         let snapshot = self.git.snapshot(&root, baseline.commit.as_deref()).await?;
@@ -144,23 +148,20 @@ impl<G: GitInspector> SessionService<G> {
             .ok_or(ApplicationError::ProjectNotFound(id))
     }
 
-    /// The work-tree root containing `dir`, if it is the project's repository.
-    async fn root_in_project(&self, project: &Project, dir: &Path) -> ApplicationResult<PathBuf> {
+    /// The work-tree root containing `dir`, if it is the task's project
+    /// repository or the task's own worktree.
+    async fn root_for_task(&self, task: &Task, dir: &Path) -> ApplicationResult<PathBuf> {
+        let project = self.project(task.project_id).await?;
         let info = self.git.inspect(dir).await?;
         if same_path(&info.root, &project.root_path) {
-            Ok(info.root)
-        } else {
-            Err(ApplicationError::OutsideProject(dir.to_path_buf()))
+            return Ok(info.root);
         }
-    }
-}
-
-/// Paths compare case-insensitively on Windows, as the filesystem does.
-fn same_path(a: &Path, b: &Path) -> bool {
-    if cfg!(windows) {
-        a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
-    } else {
-        a == b
+        if let Some(wt) = self.worktrees.get(task.id).await?
+            && same_path(&info.root, &wt.path)
+        {
+            return Ok(info.root);
+        }
+        Err(ApplicationError::OutsideProject(dir.to_path_buf()))
     }
 }
 
@@ -192,7 +193,7 @@ mod tests {
     use verity_storage::Database;
 
     use super::*;
-    use crate::{ProjectService, TaskService};
+    use crate::{ProjectService, TaskService, WorktreeService};
 
     struct Fixture {
         _db_dir: TempDir,
@@ -201,6 +202,7 @@ mod tests {
         project: Project,
         tasks: TaskService<GitCli>,
         sessions: SessionService<GitCli>,
+        worktrees: WorktreeService<GitCli>,
     }
 
     fn git(cwd: &Path, args: &[&str]) {
@@ -241,8 +243,16 @@ mod tests {
                 SessionRepository::new(&db),
                 ChangeSetRepository::new(&db),
                 TaskRepository::new(&db),
+                projects.clone(),
+                WorktreeRepository::new(&db),
+                GitCli::new(),
+            ),
+            worktrees: WorktreeService::new(
+                WorktreeRepository::new(&db),
+                TaskRepository::new(&db),
                 projects,
                 GitCli::new(),
+                db_dir.path().join("worktrees"),
             ),
             _db_dir: db_dir,
             _repo_dir: repo_dir,
@@ -422,6 +432,38 @@ mod tests {
             ApplicationError::Git(GitError::PathNotFound(_))
         ));
         assert!(f.sessions.change_sets(session.id).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_tasks_worktree_is_a_valid_working_directory_and_others_are_not() {
+        let f = fixture().await;
+        let task = active_task(&f).await;
+        let other = active_task(&f).await;
+        let wt = f.worktrees.create(task.id).await.unwrap();
+        let other_wt = f.worktrees.create(other.id).await.unwrap();
+
+        let session = f
+            .sessions
+            .start(task.id, AgentType::ClaudeCode, &wt.path, None)
+            .await
+            .unwrap();
+        assert!(same_path(&session.working_directory, &wt.path));
+
+        // Changes in the worktree are captured; the user's checkout is not.
+        fs::write(wt.path.join("agent.txt"), "a\n").unwrap();
+        fs::write(f.root.join("user.txt"), "u\n").unwrap();
+        let cs = f.sessions.capture_changes(session.id).await.unwrap();
+        let paths: Vec<_> = cs.files.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(paths, ["agent.txt"]);
+
+        // Another task's worktree belongs to that task only.
+        assert!(matches!(
+            f.sessions
+                .start(task.id, AgentType::Other, &other_wt.path, None)
+                .await
+                .unwrap_err(),
+            ApplicationError::OutsideProject(_)
+        ));
     }
 
     #[tokio::test]

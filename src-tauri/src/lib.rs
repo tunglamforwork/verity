@@ -24,6 +24,9 @@ pub fn run() {
             ipc::task_start,
             ipc::task_complete,
             ipc::task_archive,
+            ipc::worktree_create,
+            ipc::worktree_list,
+            ipc::worktree_remove,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

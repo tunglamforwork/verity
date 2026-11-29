@@ -10,16 +10,19 @@ use serde_json::{Value, json};
 use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
 use uuid::Uuid;
-use verity_application::{ApplicationError, ProjectService, TaskService};
+use verity_application::{
+    ApplicationError, ProjectService, TaskService, WorktreeService, WorktreeStatus,
+};
 use verity_domain::{
     AcceptanceCriterion, Baseline, CriterionDraft, CriterionStatus, DomainError, Project, Task,
-    TaskStatus, VerificationMethod,
+    TaskStatus, TaskWorktree, VerificationMethod,
 };
 use verity_git::{GitCli, GitError, RepoInfo};
 use verity_storage::StorageError;
 
 pub type Projects = ProjectService<GitCli>;
 pub type Tasks = TaskService<GitCli>;
+pub type Worktrees = WorktreeService<GitCli>;
 
 /// The error every failing command returns: `{ code, message, details? }`.
 ///
@@ -56,6 +59,12 @@ impl From<ApplicationError> for IpcError {
             ApplicationError::SessionNotFound(_)
             | ApplicationError::Storage(StorageError::SessionNotFound(_)) => "session_not_found",
             ApplicationError::ChangeSetNotFound(_) => "change_set_not_found",
+            ApplicationError::WorktreeNotFound(_)
+            | ApplicationError::Git(GitError::WorktreeNotFound(_)) => "worktree_not_found",
+            ApplicationError::Git(GitError::WorktreeDirty(_)) => "worktree_dirty",
+            ApplicationError::WorktreeExists(_)
+            | ApplicationError::Git(GitError::WorktreePathExists(_)) => "invalid_state",
+            ApplicationError::Git(GitError::InvalidBranchName(_)) => "invalid_input",
             // The request was well-formed, but the current status forbids it.
             ApplicationError::Domain(
                 DomainError::TaskNotEditable(_)
@@ -77,7 +86,10 @@ impl From<ApplicationError> for IpcError {
         }
         let details = match &err {
             ApplicationError::Git(
-                GitError::PathNotFound(path) | GitError::NotARepository(path),
+                GitError::PathNotFound(path)
+                | GitError::NotARepository(path)
+                | GitError::WorktreeDirty(path)
+                | GitError::WorktreePathExists(path),
             )
             | ApplicationError::OutsideProject(path) => {
                 Some(json!({ "path": path.display().to_string() }))
@@ -400,6 +412,89 @@ pub async fn task_complete(tasks: State<'_, Tasks>, task_id: Uuid) -> Result<Tas
 #[tauri::command]
 pub async fn task_archive(tasks: State<'_, Tasks>, task_id: Uuid) -> Result<TaskDto, IpcError> {
     Ok(tasks.archive(task_id).await?.into())
+}
+
+// ---------------------------------------------------------------------------
+// Worktrees
+// ---------------------------------------------------------------------------
+
+/// The Git worktree Verity created for a task.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorktreeDto {
+    pub task_id: Uuid,
+    pub path: String,
+    pub branch: String,
+    pub created_at: String,
+    /// The folder or Git's record of it is gone; remove it to clean up.
+    pub missing: bool,
+}
+
+impl From<WorktreeStatus> for WorktreeDto {
+    fn from(s: WorktreeStatus) -> Self {
+        Self {
+            task_id: s.worktree.task_id,
+            path: s.worktree.path.display().to_string(),
+            branch: s.worktree.branch,
+            created_at: s.worktree.created_at.to_rfc3339(),
+            missing: s.missing,
+        }
+    }
+}
+
+impl From<TaskWorktree> for WorktreeDto {
+    fn from(worktree: TaskWorktree) -> Self {
+        WorktreeStatus {
+            worktree,
+            missing: false,
+        }
+        .into()
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoveWorktreeRequest {
+    pub task_id: Uuid,
+    /// Delete even with uncommitted or untracked changes. The UI must ask
+    /// first; without it the command fails with `worktree_dirty`.
+    #[serde(default)]
+    pub force: bool,
+}
+
+/// Create the task's worktree from its baseline commit.
+#[tauri::command]
+pub async fn worktree_create(
+    worktrees: State<'_, Worktrees>,
+    task_id: Uuid,
+) -> Result<WorktreeDto, IpcError> {
+    Ok(worktrees.create(task_id).await?.into())
+}
+
+/// Worktrees of a project's tasks, newest first.
+#[tauri::command]
+pub async fn worktree_list(
+    worktrees: State<'_, Worktrees>,
+    project_id: Uuid,
+) -> Result<Vec<WorktreeDto>, IpcError> {
+    Ok(worktrees
+        .list(project_id)
+        .await?
+        .into_iter()
+        .map(Into::into)
+        .collect())
+}
+
+/// Delete the task's worktree folder; its branch is kept.
+#[tauri::command]
+pub async fn worktree_remove(
+    worktrees: State<'_, Worktrees>,
+    payload: RemoveWorktreeRequest,
+) -> Result<WorktreeDto, IpcError> {
+    Ok(worktrees
+        .remove(payload.task_id, payload.force)
+        .await?
+        .into())
 }
 
 #[cfg(test)]

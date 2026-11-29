@@ -9,5 +9,8 @@
   "task_update",
   "task_start",
   "task_complete",
-  "task_archive"
+  "task_archive",
+  "worktree_create",
+  "worktree_list",
+  "worktree_remove"
 ]

@@ -7,6 +7,7 @@ mod error;
 mod projects;
 mod sessions;
 mod tasks;
+mod worktrees;
 
 pub use change_sets::ChangeSetRepository;
 pub use database::Database;
@@ -14,3 +15,4 @@ pub use error::{StorageError, StorageResult};
 pub use projects::ProjectRepository;
 pub use sessions::SessionRepository;
 pub use tasks::TaskRepository;
+pub use worktrees::WorktreeRepository;

@@ -6,6 +6,7 @@
 import errorFixture from "../../contract/error.json";
 import projectFixture from "../../contract/project.json";
 import taskFixture from "../../contract/task.json";
+import worktreeFixture from "../../contract/worktree.json";
 import type {
   BaselineDto,
   CreateProjectRequest,
@@ -19,8 +20,10 @@ import type {
   RepoStatusDto,
   TaskDto,
   TaskStatus,
+  RemoveWorktreeRequest,
   UpdateTaskRequest,
   VerificationMethod,
+  WorktreeDto,
 } from "./types";
 
 type Equal<A, B> =
@@ -40,6 +43,8 @@ export type KeyChecks = [
   Assert<Equal<keyof typeof taskFixture.createRequest, keyof CreateTaskRequest>>,
   Assert<Equal<keyof typeof taskFixture.updateRequest, keyof UpdateTaskRequest>>,
   Assert<Equal<keyof typeof errorFixture.withDetails, keyof ErrorDto>>,
+  Assert<Equal<keyof typeof worktreeFixture.worktree, keyof WorktreeDto>>,
+  Assert<Equal<keyof typeof worktreeFixture.removeRequest, keyof RemoveWorktreeRequest>>,
 ];
 
 // JSON imports widen string literals, so enum-valued fields are narrowed here
@@ -65,6 +70,9 @@ export const accepted: {
   newCriterion: CriterionInput;
   errorWithDetails: ErrorDto;
   errorWithoutDetails: ErrorDto;
+  worktree: WorktreeDto;
+  removeWorktree: RemoveWorktreeRequest;
+  removeWorktreeWithoutForce: RemoveWorktreeRequest;
 } = {
   project: projectFixture.project,
   projectWithoutDefaultBranch: projectFixture.projectWithoutDefaultBranch,
@@ -92,4 +100,7 @@ export const accepted: {
   newCriterion: criterionInput(taskFixture.updateRequest.criteria[1]),
   errorWithDetails: errorFixture.withDetails,
   errorWithoutDetails: errorFixture.withoutDetails,
+  worktree: worktreeFixture.worktree,
+  removeWorktree: worktreeFixture.removeRequest,
+  removeWorktreeWithoutForce: worktreeFixture.removeRequestWithoutForce,
 };

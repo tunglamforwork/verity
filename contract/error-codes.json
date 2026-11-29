@@ -11,5 +11,7 @@
   "project_not_found",
   "session_not_found",
   "storage_error",
-  "task_not_found"
+  "task_not_found",
+  "worktree_dirty",
+  "worktree_not_found"
 ]

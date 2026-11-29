@@ -137,7 +137,7 @@ These rules apply to people and to Claude Code alike.
 - [x] Capture baseline commit when a task starts. `task_start` records HEAD (none for a repository without commits) plus whether the work tree was already dirty, and fails if the repository cannot be read. Exposed as `TaskDto.baseline`.
 - [x] Compute changed files and the final diff against the baseline (committed, staged and unstaged, plus untracked). `GitInspector::snapshot` stages the work tree into a temporary index copy, writes a tree, and diffs the baseline against it (name-status plus numstat, renames detected); `GitInspector::diff` rebuilds the patch from the stored tree. Object ids are validated before reaching Git, and the inherited `GIT_*` repository variables are scrubbed.
 - [x] Domain: `AgentSession`, `ChangeSet`, `ChangedFile` (plus `Baseline`, `AgentType`, `SessionStatus`). Migration `0003`: `agent_sessions`, `change_sets`, `changed_files`, and `baseline_commit`/`baseline_dirty` on `tasks`. `SessionRepository`, `ChangeSetRepository` and `SessionService` (start, finish, list, capture, list change sets, diff) exist and are tested; their IPC commands are the 3.3 commands item.
-- [ ] Worktree lifecycle in `git`: create per task, list, remove, prune. Refuse to delete a worktree with unsaved changes unless told to.
+- [x] Worktree lifecycle in `git`: create per task, list, remove, prune. Refuse to delete a worktree with unsaved changes unless told to. `GitWorktrees` (`worktree_add`, `worktree_list`, `worktree_remove`, `worktree_prune`) on `GitCli`; removal refuses modified, staged or untracked files with `WorktreeDirty` unless forced, never touches the main work tree, and keeps the branch. Branch names are checked before reaching Git. `TaskWorktree` (domain), migration `0004` (`task_worktrees`, one per task), `WorktreeRepository` and `WorktreeService` (create from the task's baseline commit under `%LOCALAPPDATA%/Verity/worktrees/<12 hex of task id>` on branch `verity/task-<same>`, list with a `missing` flag, remove). A session may now work in its task's worktree, and in no other task's. Commands `worktree_create`, `worktree_list`, `worktree_remove` (error codes `worktree_dirty`, `worktree_not_found`).
 
 ### 3.2 Filesystem observer
 - [ ] `notify` watcher with `ignore`-based filtering (`.git`, `node_modules`, `target`, and so on) and debouncing.
@@ -175,7 +175,7 @@ These rules apply to people and to Claude Code alike.
 
 ### 4.2 Verification profiles and approval
 - [ ] Domain: `VerificationProfile`, command (name, program, args, working dir, timeout).
-- [ ] Migration `0004`: profiles, `verification_runs`, `verification_checks`.
+- [ ] Migration `0005`: profiles, `verification_runs`, `verification_checks`.
 - [ ] Approval model: a command must be explicitly approved by the user before first run. Store the approved command hash. Any change re-triggers approval.
 - [ ] Never auto-run scripts discovered in a repo. Detection may *suggest* a profile (for example from `package.json` or `Cargo.toml`), and the user must approve it.
 - [ ] Commands validated to stay inside the project or approved worktree; canonicalize and reject traversal.
@@ -207,7 +207,7 @@ These rules apply to people and to Claude Code alike.
 
 ### 5.1 Evidence
 - [ ] `evidence` crate: write artifacts to `%LOCALAPPDATA%/Verity/evidence/{task}/{run}/`, SHA-256 each file, write `manifest.json`.
-- [ ] Migration `0005`: `evidence`, `proof_reports`.
+- [ ] Migration `0006`: `evidence`, `proof_reports`.
 - [ ] Evidence record: id, originating check, timestamp, hash, path, source metadata.
 - [ ] Re-verify hashes on read. Surface "artifact changed since capture" clearly. Do not claim hashes prove the original run was trustworthy.
 - [ ] Store each change set's patch as evidence. Its `snapshot_tree` is unreferenced in the repository, so Git's garbage collection may eventually prune it.
@@ -326,7 +326,6 @@ Open decisions must be resolved before the phase that needs them. When one is de
 | Decision | Needed by | Options / note |
 |---|---|---|
 | Async trait strategy for `AgentAdapter` | Phase 3 | `async-trait`, generics, or enum dispatch. Native `async fn` in traits does not support `dyn`. |
-| Worktree default location | Phase 3 | Inside app-data dir vs sibling of the repo. Affects path-length and cleanup. |
 | Agent detection method per agent | Phase 3 | Process inspection vs reading agent session files. Needs a spike on real Claude Code and OpenCode installs. |
 | Update/distribution channel | Phase 6 | Affects signing and installer choice. |
 | Product name / trademark check | Before public release | "Verity" is a working name. |
@@ -337,5 +336,6 @@ Open decisions must be resolved before the phase that needs them. When one is de
 |---|---|
 | TS types from Rust schemas, or hand-written + CI contract check | Hand-written + contract check (`contract/` fixtures, Rust and `tsc` both verify). Revisit generation with `tauri-specta` when DTOs multiply. |
 | Where `migrations/` lives | Repo root. |
+| Worktree default location | Inside the app-data dir: `%LOCALAPPDATA%/Verity/worktrees/<12 hex digits of the task id>`. Verity owns the folder, so cleanup never touches the user's tree, and the path stays short (about 60 characters for a typical profile). A sibling of the repository would be easier to find in an editor but scatters folders the user did not create. |
 | Repository traits: in `domain` or `application` | `application` (ports); `storage` and `git` implement them. |
 | Router choice | No router. Zustand holds the selected project and view (`src/lib/navigation.ts`); TanStack Query holds data. If deep links are ever needed, use `HashRouter`, since the packaged app has no server. |
