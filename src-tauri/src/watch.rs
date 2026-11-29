@@ -6,20 +6,12 @@
 
 use std::path::{Path, PathBuf};
 
-use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 use uuid::Uuid;
-use verity_filesystem::{ChangeSummary, WatchOptions, WatcherRegistry};
+use verity_filesystem::{WatchOptions, WatcherRegistry};
 
+use crate::events::{CHANGES_DETECTED, ChangesDetectedEvent};
 use crate::ipc::{Projects, Worktrees};
-
-/// Emitted after a burst of file changes under a watched tree.
-pub const CHANGES_DETECTED: &str = "project:changes_detected";
-
-/// Every event name the backend emits. Mirrored in `src/lib/types.ts` and
-/// checked against `contract/events.json`.
-#[cfg(test)]
-pub const EVENTS: [&str; 1] = [CHANGES_DETECTED];
 
 /// One watched tree: a project root, or a worktree of one of its tasks.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -32,33 +24,6 @@ pub type Watchers = WatcherRegistry<WatchKey>;
 
 pub fn registry() -> Watchers {
     WatcherRegistry::new(WatchOptions::default())
-}
-
-/// Payload of `project:changes_detected`.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ChangesDetectedEvent {
-    pub project_id: Uuid,
-    /// The watched folder: the project root or a task worktree.
-    pub root: String,
-    /// Relative, `/`-separated, sorted; capped, see `truncated`.
-    pub paths: Vec<String>,
-    /// Distinct changed paths, including any left out of `paths`.
-    pub total_changed: usize,
-    /// Not every change is listed (too many, or events were dropped).
-    pub truncated: bool,
-}
-
-impl ChangesDetectedEvent {
-    pub fn new(project_id: Uuid, s: ChangeSummary) -> Self {
-        Self {
-            project_id,
-            root: s.root.display().to_string(),
-            paths: s.paths,
-            total_changed: s.total,
-            truncated: s.truncated,
-        }
-    }
 }
 
 /// Start (or restart) watching `root` for `project_id`. A failure is logged,

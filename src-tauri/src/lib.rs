@@ -1,3 +1,4 @@
+mod events;
 mod ipc;
 mod setup;
 mod state;
@@ -28,6 +29,13 @@ pub fn run() {
             ipc::worktree_create,
             ipc::worktree_list,
             ipc::worktree_remove,
+            ipc::agent_session_detect,
+            ipc::agent_session_start,
+            ipc::agent_session_stop,
+            ipc::agent_session_list,
+            ipc::change_set_capture,
+            ipc::change_set_list,
+            ipc::change_set_diff,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

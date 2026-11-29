@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use sqlx::{Row, SqlitePool, sqlite::SqliteRow};
 use uuid::Uuid;
-use verity_domain::{AgentSession, AgentType, SessionStatus};
+use verity_domain::{AgentSession, AgentType, AttributionConfidence, SessionOrigin, SessionStatus};
 
 use crate::codec::{fmt_ts, parse_enum, parse_opt_ts, parse_ts, parse_uuid, path_to_str};
 use crate::database::Database;
@@ -23,8 +23,9 @@ impl SessionRepository {
     pub async fn insert(&self, session: &AgentSession) -> StorageResult<()> {
         sqlx::query(
             "INSERT INTO agent_sessions (id, task_id, agent_type, working_directory, \
-                                         external_id, status, started_at, ended_at) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                                         external_id, status, attribution, origin, pid, \
+                                         started_at, ended_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
         )
         .bind(session.id.to_string())
         .bind(session.task_id.to_string())
@@ -32,6 +33,9 @@ impl SessionRepository {
         .bind(path_to_str(&session.working_directory)?)
         .bind(session.external_id.as_deref())
         .bind(session.status.as_str())
+        .bind(session.attribution.as_str())
+        .bind(session.origin.kind())
+        .bind(session.origin.pid().map(i64::from))
         .bind(fmt_ts(session.started_at))
         .bind(session.ended_at.map(fmt_ts))
         .execute(&self.pool)
@@ -60,7 +64,7 @@ impl SessionRepository {
     pub async fn get(&self, id: Uuid) -> StorageResult<Option<AgentSession>> {
         sqlx::query(
             "SELECT id, task_id, agent_type, working_directory, external_id, status, \
-                    started_at, ended_at \
+                    attribution, origin, pid, started_at, ended_at \
              FROM agent_sessions WHERE id = ?1",
         )
         .bind(id.to_string())
@@ -75,10 +79,24 @@ impl SessionRepository {
     pub async fn list_by_task(&self, task_id: Uuid) -> StorageResult<Vec<AgentSession>> {
         sqlx::query(
             "SELECT id, task_id, agent_type, working_directory, external_id, status, \
-                    started_at, ended_at \
+                    attribution, origin, pid, started_at, ended_at \
              FROM agent_sessions WHERE task_id = ?1 ORDER BY started_at DESC, id",
         )
         .bind(task_id.to_string())
+        .fetch_all(&self.pool)
+        .await?
+        .iter()
+        .map(session_from_row)
+        .collect()
+    }
+
+    /// Every running session across all tasks, oldest first.
+    pub async fn list_running(&self) -> StorageResult<Vec<AgentSession>> {
+        sqlx::query(
+            "SELECT id, task_id, agent_type, working_directory, external_id, status, \
+                    attribution, origin, pid, started_at, ended_at \
+             FROM agent_sessions WHERE status = 'running' ORDER BY started_at, id",
+        )
         .fetch_all(&self.pool)
         .await?
         .iter()
@@ -90,6 +108,15 @@ impl SessionRepository {
 fn session_from_row(row: &SqliteRow) -> StorageResult<AgentSession> {
     let agent_type: String = row.try_get("agent_type")?;
     let status: String = row.try_get("status")?;
+    let attribution: String = row.try_get("attribution")?;
+    let origin_kind: String = row.try_get("origin")?;
+    let pid = row
+        .try_get::<Option<i64>, _>("pid")?
+        .map(|p| u32::try_from(p).map_err(|_| StorageError::CorruptData(format!("pid {p}"))))
+        .transpose()?;
+    let origin = SessionOrigin::parse(&origin_kind, pid).ok_or_else(|| {
+        StorageError::CorruptData(format!("session origin {origin_kind:?} with pid {pid:?}"))
+    })?;
     Ok(AgentSession::from_parts(
         parse_uuid(row.try_get("id")?, "session id")?,
         parse_uuid(row.try_get("task_id")?, "session task id")?,
@@ -97,6 +124,8 @@ fn session_from_row(row: &SqliteRow) -> StorageResult<AgentSession> {
         PathBuf::from(row.try_get::<String, _>("working_directory")?),
         row.try_get("external_id")?,
         parse_enum(&status, "session status", SessionStatus::parse)?,
+        parse_enum(&attribution, "attribution", AttributionConfidence::parse)?,
+        origin,
         parse_ts(&row.try_get::<String, _>("started_at")?, "started_at")?,
         parse_opt_ts(row.try_get("ended_at")?, "ended_at")?,
     )?)
@@ -168,6 +197,31 @@ pub(crate) mod tests {
         s.finish(SessionStatus::Completed).unwrap();
         f.sessions.save(&s).await.unwrap();
         assert_eq!(f.sessions.get(s.id).await.unwrap(), Some(s));
+    }
+
+    #[tokio::test]
+    async fn detected_origin_and_attribution_round_trip_and_running_are_listed() {
+        let f = fixture().await;
+        let detected = AgentSession::begin(
+            &f.task,
+            AgentType::OpenCode,
+            abs("wt"),
+            None,
+            AttributionConfidence::High,
+            SessionOrigin::Detected { pid: 4242 },
+        )
+        .unwrap();
+        let mut done = session(&f.task);
+        f.sessions.insert(&detected).await.unwrap();
+        f.sessions.insert(&done).await.unwrap();
+        done.finish(SessionStatus::Completed).unwrap();
+        f.sessions.save(&done).await.unwrap();
+
+        assert_eq!(
+            f.sessions.get(detected.id).await.unwrap(),
+            Some(detected.clone())
+        );
+        assert_eq!(f.sessions.list_running().await.unwrap(), vec![detected]);
     }
 
     #[tokio::test]

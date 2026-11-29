@@ -2,13 +2,19 @@ import { describe, expect, it } from "vitest";
 import commands from "../../contract/commands.json";
 import errorCodes from "../../contract/error-codes.json";
 import errorFixture from "../../contract/error.json";
+import sessionFixture from "../../contract/session.json";
 import eventsFixture from "../../contract/events.json";
 import taskFixture from "../../contract/task.json";
 import {
+  AGENT_TYPES,
+  ATTRIBUTIONS,
+  CHANGE_KINDS,
   COMMANDS,
   CRITERION_STATUSES,
   ERROR_CODES,
   EVENTS,
+  SESSION_ORIGINS,
+  SESSION_STATUSES,
   TASK_STATUSES,
   VERIFICATION_METHODS,
 } from "./types";
@@ -33,6 +39,21 @@ describe("IPC contract", () => {
   it("only uses known error codes in the error fixtures", () => {
     expect(ERROR_CODES).toContain(errorFixture.withDetails.code);
     expect(ERROR_CODES).toContain(errorFixture.withoutDetails.code);
+  });
+
+  it("only uses known enum values in the session fixtures", () => {
+    const { session, manualSession, candidate, changeSet, stopped, stopRequest } = sessionFixture;
+    for (const s of [session, manualSession, stopped.session]) {
+      expect(AGENT_TYPES).toContain(s.agentType);
+      expect(SESSION_STATUSES).toContain(s.status);
+      expect(ATTRIBUTIONS).toContain(s.attribution);
+      expect(SESSION_ORIGINS).toContain(s.origin);
+    }
+    expect(AGENT_TYPES).toContain(candidate.agentType);
+    expect(ATTRIBUTIONS).toContain(candidate.attribution);
+    for (const f of changeSet.files) expect(CHANGE_KINDS).toContain(f.kind);
+    expect(SESSION_STATUSES).toContain(stopRequest.status);
+    expect(SESSION_STATUSES).toContain(eventsFixture.sessionUpdated.status);
   });
 
   it("only uses known enum values in the task fixtures", () => {

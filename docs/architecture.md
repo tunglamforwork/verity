@@ -245,6 +245,9 @@ erDiagram
         string working_directory
         string external_id
         string status
+        string attribution
+        string origin
+        int pid
         datetime started_at
         datetime ended_at
     }
@@ -451,9 +454,14 @@ worktree_create
 worktree_list
 worktree_remove
 
+agent_session_detect
 agent_session_start
 agent_session_stop
 agent_session_list
+
+change_set_capture
+change_set_list
+change_set_diff
 
 verification_start
 verification_cancel
@@ -516,7 +524,7 @@ return immediately. The verification work runs in the background.
   `verification:log`               Run ID and output chunk
   `verification:completed`         Run ID and final verdict
   `verification:failed`            Run ID and structured error
-  `agent:session_updated`          Session ID and status
+  `agent:session_updated`          Session ID, task ID and status
   `project:changes_detected`       Project ID, watched root, changed paths (capped), total, truncated flag
 
 Example:
@@ -580,17 +588,39 @@ in the application layer.
 pub trait AgentAdapter: Send + Sync {
     fn agent_type(&self) -> AgentType;
 
-    async fn detect(
-        &self,
-        project_path: &Path,
-    ) -> Result<Vec<DetectedSession>>;
-
-    async fn get_session_info(
-        &self,
-        session_id: &str,
-    ) -> Result<AgentSessionInfo>;
+    /// Every running session of this agent on the machine.
+    fn detect(&self) -> impl Future<Output = AgentResult<Vec<DetectedSession>>> + Send;
 }
+
+/// Closed set of adapters, dispatched by `match` (native async traits
+/// are not object safe).
+pub enum Adapter { ClaudeCode(ClaudeCodeAdapter), OpenCode(OpenCodeAdapter) }
 ```
+
+Adapters report every running session they find; the application
+keeps those whose folder resolves to the task's repository or
+worktree. Detection is a convenience for linking, never evidence.
+
+-   **Claude Code** writes `<config dir>/sessions/<pid>.json` (pid,
+    session id, working directory, start time) while it runs. Verity
+    reads it from `%CLAUDE_CONFIG_DIR%`, `~/.claude` and
+    `~/.claude-*`, and keeps an entry only when that pid is running and
+    started no later than the session, so stale files and reused pids
+    are ignored.
+-   **OpenCode** keeps no per-process file. Verity scans for `opencode`
+    processes and reads their working directory, then looks up the
+    session id read-only in OpenCode's database, querying only the
+    `session` table's id, folder and update time (the database also
+    holds credentials, which Verity never reads).
+-   **Manual association** links a folder (default: the task's
+    worktree, else the project root) by hand, for any agent.
+-   **Process ids** are only ever taken from Verity's own scan. The UI
+    may name a detected session by pid, but the pid is looked up again
+    before linking. A linked detected session ends (`Completed`, with a
+    final change set) when its process is no longer found; that says
+    the agent stopped, not that its work is right.
+-   **Attribution confidence** is stored on each session: `high` in
+    the task's own worktree, `low` in the project's main checkout.
 
 Initial integrations:
 
@@ -604,7 +634,8 @@ session.
 **Attribution caveat:** File timestamps alone cannot reliably prove
 which agent made a change. Prefer one task per isolated Git worktree and
 associate that worktree with the task/session. If the user selects the
-current directory, label attribution as lower confidence.
+current directory, attribution is recorded as `low`, and the UI must
+show it.
 
 ------------------------------------------------------------------------
 

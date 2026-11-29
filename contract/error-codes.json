@@ -1,4 +1,5 @@
 [
+  "agent_not_detected",
   "change_set_not_found",
   "duplicate_project",
   "git_error",

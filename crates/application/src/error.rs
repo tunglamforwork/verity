@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use thiserror::Error;
 use uuid::Uuid;
-use verity_domain::DomainError;
+use verity_domain::{AgentType, DomainError};
 use verity_git::GitError;
 use verity_storage::StorageError;
 
@@ -27,6 +27,14 @@ pub enum ApplicationError {
 
     #[error("task {0} has no worktree")]
     WorktreeNotFound(Uuid),
+
+    /// The process was not found by Verity's own scan (it exited, or the
+    /// pid never was that agent).
+    #[error("no running {} session with process id {pid}", agent_type.as_str())]
+    AgentNotDetected { agent_type: AgentType, pid: u32 },
+
+    #[error("that agent process is already linked to session {0}")]
+    AlreadyLinked(Uuid),
 
     /// A directory that is not inside the task's registered repository.
     #[error("not inside the task's project repository or its worktree: {}", .0.display())]

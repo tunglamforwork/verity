@@ -77,6 +77,82 @@ impl fmt::Display for SessionStatus {
     }
 }
 
+/// How sure Verity is that the changes in a session's working directory are
+/// the agent's. Shown in the UI so it is never implied to be stronger.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AttributionConfidence {
+    /// The session works in the task's own worktree, which nobody else
+    /// edits. (Still not a sandbox: a person could edit it by hand.)
+    High,
+    /// The session works in the project's main checkout, where the user and
+    /// other tools edit too.
+    Low,
+}
+
+impl AttributionConfidence {
+    /// `High` only for the task's isolated worktree.
+    pub fn for_location(in_task_worktree: bool) -> Self {
+        if in_task_worktree {
+            Self::High
+        } else {
+            Self::Low
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::High => "high",
+            Self::Low => "low",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "high" => Some(Self::High),
+            "low" => Some(Self::Low),
+            _ => None,
+        }
+    }
+}
+
+/// How a session came to be associated with its task.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "kind")]
+pub enum SessionOrigin {
+    /// Verity found the agent's running process and linked it. `pid` came
+    /// from Verity's own process scan, never from the UI, and is used only
+    /// to notice when that process exits.
+    Detected { pid: u32 },
+    /// The user linked a working directory by hand.
+    Manual,
+}
+
+impl SessionOrigin {
+    pub fn kind(self) -> &'static str {
+        match self {
+            Self::Detected { .. } => "detected",
+            Self::Manual => "manual",
+        }
+    }
+
+    pub fn pid(self) -> Option<u32> {
+        match self {
+            Self::Detected { pid } => Some(pid),
+            Self::Manual => None,
+        }
+    }
+
+    /// Rebuild from the stored kind and pid; `None` if they disagree.
+    pub fn parse(kind: &str, pid: Option<u32>) -> Option<Self> {
+        match (kind, pid) {
+            ("detected", Some(pid)) => Some(Self::Detected { pid }),
+            ("manual", None) => Some(Self::Manual),
+            _ => None,
+        }
+    }
+}
+
 /// One stretch of agent work on a task, in one working directory.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSession {
@@ -89,17 +165,39 @@ pub struct AgentSession {
     /// The agent's own session identifier, when it exposes one.
     pub external_id: Option<String>,
     pub status: SessionStatus,
+    pub attribution: AttributionConfidence,
+    pub origin: SessionOrigin,
     pub started_at: DateTime<Utc>,
     pub ended_at: Option<DateTime<Utc>>,
 }
 
 impl AgentSession {
-    /// Open a running session. Only an active task can gain a session.
+    /// Open a running, manually linked session with low attribution
+    /// confidence. Only an active task can gain a session.
     pub fn start(
         task: &Task,
         agent_type: AgentType,
         working_directory: PathBuf,
         external_id: Option<String>,
+    ) -> DomainResult<Self> {
+        Self::begin(
+            task,
+            agent_type,
+            working_directory,
+            external_id,
+            AttributionConfidence::Low,
+            SessionOrigin::Manual,
+        )
+    }
+
+    /// Open a running session with an explicit attribution and origin.
+    pub fn begin(
+        task: &Task,
+        agent_type: AgentType,
+        working_directory: PathBuf,
+        external_id: Option<String>,
+        attribution: AttributionConfidence,
+        origin: SessionOrigin,
     ) -> DomainResult<Self> {
         if task.status != TaskStatus::Active {
             return Err(DomainError::TaskNotActive(task.status));
@@ -111,6 +209,8 @@ impl AgentSession {
             working_directory,
             external_id,
             SessionStatus::Running,
+            attribution,
+            origin,
             Utc::now().trunc_subsecs(6),
             None,
         )
@@ -125,6 +225,8 @@ impl AgentSession {
         working_directory: PathBuf,
         external_id: Option<String>,
         status: SessionStatus,
+        attribution: AttributionConfidence,
+        origin: SessionOrigin,
         started_at: DateTime<Utc>,
         ended_at: Option<DateTime<Utc>>,
     ) -> DomainResult<Self> {
@@ -147,6 +249,8 @@ impl AgentSession {
             working_directory,
             external_id,
             status,
+            attribution,
+            origin,
             started_at,
             ended_at,
         })
@@ -276,6 +380,44 @@ mod tests {
             s.finish(SessionStatus::Completed),
             Err(DomainError::InvalidSessionTransition { .. })
         ));
+    }
+
+    #[test]
+    fn manual_start_is_low_confidence_and_begin_keeps_what_it_is_given() {
+        let t = active_task();
+        let manual = AgentSession::start(&t, AgentType::Other, dir("v"), None).unwrap();
+        assert_eq!(manual.attribution, AttributionConfidence::Low);
+        assert_eq!(manual.origin, SessionOrigin::Manual);
+
+        let detected = AgentSession::begin(
+            &t,
+            AgentType::ClaudeCode,
+            dir("wt"),
+            None,
+            AttributionConfidence::for_location(true),
+            SessionOrigin::Detected { pid: 42 },
+        )
+        .unwrap();
+        assert_eq!(detected.attribution, AttributionConfidence::High);
+        assert_eq!(detected.origin.pid(), Some(42));
+        assert_eq!(
+            AttributionConfidence::for_location(false),
+            AttributionConfidence::Low
+        );
+    }
+
+    #[test]
+    fn origin_round_trips_and_rejects_inconsistent_rows() {
+        for o in [SessionOrigin::Manual, SessionOrigin::Detected { pid: 7 }] {
+            assert_eq!(SessionOrigin::parse(o.kind(), o.pid()), Some(o));
+        }
+        assert_eq!(SessionOrigin::parse("detected", None), None);
+        assert_eq!(SessionOrigin::parse("manual", Some(1)), None);
+        assert_eq!(SessionOrigin::parse("bogus", None), None);
+        for a in [AttributionConfidence::High, AttributionConfidence::Low] {
+            assert_eq!(AttributionConfidence::parse(a.as_str()), Some(a));
+        }
+        assert_eq!(AttributionConfidence::parse("medium"), None);
     }
 
     #[test]

@@ -1,0 +1,91 @@
+{
+  "session": {
+    "id": "5e551017-0000-4000-8000-000000000001",
+    "taskId": "7d0f9a52-1a64-4c7e-8d0f-2f6a3b9c4e01",
+    "agentType": "claude_code",
+    "workingDirectory": "C:\\Users\\me\\AppData\\Local\\Verity\\worktrees\\7d0f9a521a64",
+    "externalId": "a9e2af3b-fb0e-406d-a7a6-1ac55bad44ec",
+    "status": "running",
+    "attribution": "high",
+    "origin": "detected",
+    "pid": 5976,
+    "startedAt": "2026-11-28T10:10:00+00:00",
+    "endedAt": null
+  },
+  "manualSession": {
+    "id": "5e551017-0000-4000-8000-000000000002",
+    "taskId": "7d0f9a52-1a64-4c7e-8d0f-2f6a3b9c4e01",
+    "agentType": "other",
+    "workingDirectory": "C:\\repos\\verity",
+    "externalId": null,
+    "status": "completed",
+    "attribution": "low",
+    "origin": "manual",
+    "pid": null,
+    "startedAt": "2026-11-28T10:10:00+00:00",
+    "endedAt": "2026-11-28T11:00:00+00:00"
+  },
+  "candidate": {
+    "agentType": "open_code",
+    "pid": 4242,
+    "workingDirectory": "C:\\repos\\verity",
+    "externalId": null,
+    "startedAt": null,
+    "attribution": "low"
+  },
+  "changeSet": {
+    "id": "c5e70000-0000-4000-8000-000000000001",
+    "sessionId": "5e551017-0000-4000-8000-000000000001",
+    "baseCommit": "08b4f15c0ffee0c0ffee0c0ffee0c0ffee0c0ffe",
+    "snapshotTree": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+    "capturedAt": "2026-11-28T10:30:00+00:00",
+    "files": [
+      {
+        "path": "assets/logo.png",
+        "oldPath": null,
+        "kind": "added",
+        "additions": null,
+        "deletions": null
+      },
+      {
+        "path": "src/login.rs",
+        "oldPath": "src/auth.rs",
+        "kind": "renamed",
+        "additions": 12,
+        "deletions": 3
+      }
+    ]
+  },
+  "stopped": {
+    "session": {
+      "id": "5e551017-0000-4000-8000-000000000002",
+      "taskId": "7d0f9a52-1a64-4c7e-8d0f-2f6a3b9c4e01",
+      "agentType": "other",
+      "workingDirectory": "C:\\repos\\verity",
+      "externalId": null,
+      "status": "completed",
+      "attribution": "low",
+      "origin": "manual",
+      "pid": null,
+      "startedAt": "2026-11-28T10:10:00+00:00",
+      "endedAt": "2026-11-28T11:00:00+00:00"
+    },
+    "finalChangeSet": null,
+    "captureError": "path does not exist or is not a directory: C:\\repos\\verity"
+  },
+  "startDetectedRequest": {
+    "taskId": "7d0f9a52-1a64-4c7e-8d0f-2f6a3b9c4e01",
+    "agentType": "claude_code",
+    "pid": 5976
+  },
+  "startManualRequest": {
+    "taskId": "7d0f9a52-1a64-4c7e-8d0f-2f6a3b9c4e01",
+    "agentType": "other",
+    "workingDirectory": "C:\\repos\\verity",
+    "externalId": "my-run-1"
+  },
+  "stopRequest": {
+    "sessionId": "5e551017-0000-4000-8000-000000000001",
+    "status": "failed"
+  }
+}
