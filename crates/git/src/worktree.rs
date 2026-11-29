@@ -24,14 +24,29 @@ pub struct WorktreeInfo {
 }
 
 /// The same directory, even when one side is spelled differently (8.3 short
-/// names, `\\?\` prefixes): Git prints paths in its own form.
+/// names, `\\?\` prefixes): Git prints paths in its own form. Works for a
+/// directory that no longer exists, as long as one of its parents does.
 fn same_location(a: &Path, b: &Path) -> bool {
-    if same_path(a, b) {
-        return true;
-    }
-    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
-        (Ok(a), Ok(b)) => same_path(&a, &b),
-        _ => false,
+    same_path(a, b) || same_path(&resolve(a), &resolve(b))
+}
+
+/// Canonicalize the deepest part of `path` that exists and append the rest.
+/// A deleted worktree folder (`C:\Users\RUNNER~1\..\wt`) then still resolves
+/// to the long form Git prints, because its parent exists.
+fn resolve(path: &Path) -> PathBuf {
+    let mut missing = Vec::new();
+    let mut existing = path;
+    loop {
+        if let Ok(real) = std::fs::canonicalize(existing) {
+            return missing.iter().rev().fold(real, |p, name| p.join(name));
+        }
+        match (existing.parent(), existing.file_name()) {
+            (Some(parent), Some(name)) => {
+                missing.push(name.to_owned());
+                existing = parent;
+            }
+            _ => return path.to_path_buf(),
+        }
     }
 }
 
