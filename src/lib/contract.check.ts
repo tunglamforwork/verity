@@ -4,11 +4,13 @@
 // `src-tauri/src/contract.rs`.
 
 import errorFixture from "../../contract/error.json";
+import eventsFixture from "../../contract/events.json";
 import projectFixture from "../../contract/project.json";
 import taskFixture from "../../contract/task.json";
 import worktreeFixture from "../../contract/worktree.json";
 import type {
   BaselineDto,
+  ChangesDetectedEvent,
   CreateProjectRequest,
   CreateTaskRequest,
   CriterionDto,
@@ -44,6 +46,7 @@ export type KeyChecks = [
   Assert<Equal<keyof typeof taskFixture.updateRequest, keyof UpdateTaskRequest>>,
   Assert<Equal<keyof typeof errorFixture.withDetails, keyof ErrorDto>>,
   Assert<Equal<keyof typeof worktreeFixture.worktree, keyof WorktreeDto>>,
+  Assert<Equal<keyof typeof eventsFixture.changesDetected, keyof ChangesDetectedEvent>>,
   Assert<Equal<keyof typeof worktreeFixture.removeRequest, keyof RemoveWorktreeRequest>>,
 ];
 
@@ -71,6 +74,7 @@ export const accepted: {
   errorWithDetails: ErrorDto;
   errorWithoutDetails: ErrorDto;
   worktree: WorktreeDto;
+  changesDetected: ChangesDetectedEvent;
   removeWorktree: RemoveWorktreeRequest;
   removeWorktreeWithoutForce: RemoveWorktreeRequest;
 } = {
@@ -101,6 +105,7 @@ export const accepted: {
   errorWithDetails: errorFixture.withDetails,
   errorWithoutDetails: errorFixture.withoutDetails,
   worktree: worktreeFixture.worktree,
+  changesDetected: eventsFixture.changesDetected,
   removeWorktree: worktreeFixture.removeRequest,
   removeWorktreeWithoutForce: worktreeFixture.removeRequestWithoutForce,
 };

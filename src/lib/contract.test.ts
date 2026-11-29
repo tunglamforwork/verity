@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest";
 import commands from "../../contract/commands.json";
 import errorCodes from "../../contract/error-codes.json";
 import errorFixture from "../../contract/error.json";
+import eventsFixture from "../../contract/events.json";
 import taskFixture from "../../contract/task.json";
 import {
   COMMANDS,
   CRITERION_STATUSES,
   ERROR_CODES,
+  EVENTS,
   TASK_STATUSES,
   VERIFICATION_METHODS,
 } from "./types";
@@ -18,6 +20,10 @@ import {
 describe("IPC contract", () => {
   it("lists exactly the commands the backend registers", () => {
     expect([...COMMANDS].sort()).toEqual([...commands].sort());
+  });
+
+  it("lists exactly the events the backend emits", () => {
+    expect([...EVENTS].sort()).toEqual([...eventsFixture.names].sort());
   });
 
   it("lists exactly the error codes the backend can return", () => {

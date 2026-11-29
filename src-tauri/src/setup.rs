@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use tauri::{App, Manager};
 
 use crate::state::Services;
+use crate::watch;
 
 const APP_DIR_NAME: &str = "Verity";
 const DB_FILES: [&str; 3] = ["verity.db", "verity.db-wal", "verity.db-shm"];
@@ -40,6 +41,12 @@ pub fn init(app: &mut App) -> Result<(), Box<dyn Error>> {
 
     let services = tauri::async_runtime::block_on(Services::open(&dir))?;
     services.manage(app);
+    app.manage(watch::registry());
+
+    // Watchers start in the background; a slow or failing one must not hold
+    // up the window.
+    let handle = app.handle().clone();
+    tauri::async_runtime::spawn(async move { watch::watch_all(&handle).await });
     Ok(())
 }
 

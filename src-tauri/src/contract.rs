@@ -22,6 +22,7 @@ use crate::ipc::{
     ProjectDetailsDto, ProjectDto, RemoveWorktreeRequest, RepoStatusDto, TaskDto,
     UpdateTaskRequest, WorktreeDto,
 };
+use crate::watch::{ChangesDetectedEvent, EVENTS};
 
 fn fixture(name: &str) -> Value {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -245,4 +246,20 @@ fn worktree_dtos_match_the_fixtures() {
     assert!(forced.force);
     let plain: RemoveWorktreeRequest = parse(&fx["removeRequestWithoutForce"]);
     assert!(!plain.force, "force defaults to false");
+}
+
+#[test]
+fn event_payloads_and_names_match_the_fixture() {
+    let fx = fixture("events.json");
+    let names: BTreeSet<String> = EVENTS.iter().map(|s| (*s).to_owned()).collect();
+    assert_eq!(names, string_set(&fx["names"]));
+
+    let event = ChangesDetectedEvent {
+        project_id: verity().id,
+        root: r"C:\repos\verity".into(),
+        paths: vec!["src/main.rs".into(), "src/naïve file.rs".into()],
+        total_changed: 3,
+        truncated: true,
+    };
+    assert_eq!(to_json(event), fx["changesDetected"]);
 }

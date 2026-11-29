@@ -1,0 +1,10 @@
+{
+  "names": ["project:changes_detected"],
+  "changesDetected": {
+    "projectId": "0b6f3a0e-5a41-4f0e-9d58-6a3f6f1f2a10",
+    "root": "C:\\repos\\verity",
+    "paths": ["src/main.rs", "src/naïve file.rs"],
+    "totalChanged": 3,
+    "truncated": true
+  }
+}

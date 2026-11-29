@@ -95,6 +95,11 @@ impl<G: GitInspector + GitWorktrees> WorktreeService<G> {
         Ok(self.worktrees.get(task_id).await?)
     }
 
+    /// Every task worktree with its project id, for starting file watchers.
+    pub async fn all(&self) -> ApplicationResult<Vec<(Uuid, TaskWorktree)>> {
+        Ok(self.worktrees.list_all().await?)
+    }
+
     /// Worktrees of the project's tasks, newest first, each marked missing
     /// when Git no longer has it. Stale Git records are pruned first.
     pub async fn list(&self, project_id: Uuid) -> ApplicationResult<Vec<WorktreeStatus>> {

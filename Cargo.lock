@@ -4726,6 +4726,7 @@ dependencies = [
  "uuid",
  "verity-application",
  "verity-domain",
+ "verity-filesystem",
  "verity-git",
  "verity-storage",
 ]
@@ -4777,10 +4778,10 @@ version = "0.1.0"
 dependencies = [
  "ignore",
  "notify",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tokio-util",
- "verity-domain",
 ]
 
 [[package]]

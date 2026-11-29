@@ -517,7 +517,7 @@ return immediately. The verification work runs in the background.
   `verification:completed`         Run ID and final verdict
   `verification:failed`            Run ID and structured error
   `agent:session_updated`          Session ID and status
-  `project:changes_detected`       Project ID and changed-file summary
+  `project:changes_detected`       Project ID, watched root, changed paths (capped), total, truncated flag
 
 Example:
 
@@ -530,6 +530,12 @@ interface VerificationProgressEvent {
   message?: string;
 }
 ```
+
+Change events are hints for refreshing views, not evidence. Each project
+root and task worktree has one watcher; bursts are debounced, `.git`,
+`node_modules`, `target` and similar folders and the root `.gitignore`
+are filtered out, and watchers stop before a worktree is deleted and on
+app exit. The Git change set remains the record of what changed.
 
 ### IPC conventions
 

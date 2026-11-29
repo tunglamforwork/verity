@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
   ERROR_CODES,
+  type ChangesDetectedEvent,
   type Command,
   type CreateProjectRequest,
   type CreateTaskRequest,
@@ -91,6 +93,12 @@ async function call<T>(command: Command, args?: Record<string, unknown>): Promis
     throw toIpcError(raw);
   }
 }
+
+/** Typed subscriptions to backend events. Each resolves to an unsubscribe function. */
+export const events = {
+  onChangesDetected: (handler: (event: ChangesDetectedEvent) => void): Promise<UnlistenFn> =>
+    listen<ChangesDetectedEvent>("project:changes_detected", (e) => handler(e.payload)),
+};
 
 /** One typed function per backend command. Components never call `invoke`. */
 export const ipc = {

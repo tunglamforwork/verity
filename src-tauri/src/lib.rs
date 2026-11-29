@@ -1,6 +1,7 @@
 mod ipc;
 mod setup;
 mod state;
+mod watch;
 
 #[cfg(test)]
 mod contract;
@@ -28,6 +29,11 @@ pub fn run() {
             ipc::worktree_list,
             ipc::worktree_remove,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                watch::stop_all_blocking(app);
+            }
+        });
 }

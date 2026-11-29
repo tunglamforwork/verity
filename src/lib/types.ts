@@ -130,6 +130,27 @@ export interface RemoveWorktreeRequest {
   force?: boolean;
 }
 
+/** Events the backend emits (see `src-tauri/src/watch.rs`). */
+export const EVENTS = ["project:changes_detected"] as const;
+
+export type EventName = (typeof EVENTS)[number];
+
+/**
+ * Files changed under a watched folder (a project root or a task worktree).
+ * A hint to refresh views, never evidence: change sets come from Git.
+ */
+export interface ChangesDetectedEvent {
+  projectId: string;
+  /** The watched folder. */
+  root: string;
+  /** Relative, `/`-separated, sorted. Capped; see `truncated`. */
+  paths: string[];
+  /** Distinct changed paths, including any left out of `paths`. */
+  totalChanged: number;
+  /** Not every change is listed. */
+  truncated: boolean;
+}
+
 /** Error shape every failing command rejects with. */
 export interface ErrorDto {
   /** One of {@link ERROR_CODES}; typed loosely because it arrives over the wire. */
