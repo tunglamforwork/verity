@@ -366,9 +366,18 @@ pub enum VerificationMethod {
     its expiry period. Durable evidence must copy the patch out (Phase
     5) rather than rely on the tree surviving.
 -   **Working directory.** A session's working directory must resolve
-    to the task's registered repository; the work tree's top level is
-    stored. Worktree support (see the plan, Phase 3.1) widens this to
-    the task's approved worktrees.
+    to the task's registered repository or to that task's own
+    worktree; the work tree's top level is stored. Another task's
+    worktree is rejected.
+-   **Task worktrees.** A task can have one Git worktree, created on
+    request from its baseline commit on a new branch
+    `verity/task-<12 hex digits of the task id>`, in
+    `%LOCALAPPDATA%/Verity/worktrees/<same digits>`. Removing it refuses
+    when it has modified, staged or untracked files unless forced, and
+    always keeps the branch, so committed agent work survives. It needs
+    a baseline commit, so a task in an empty repository cannot have one.
+    A worktree reduces interference with the user's checkout; it is not
+    a sandbox.
 
 ### Status model
 
@@ -437,6 +446,10 @@ task_update
 task_start
 task_complete
 task_archive
+
+worktree_create
+worktree_list
+worktree_remove
 
 agent_session_start
 agent_session_stop
@@ -699,6 +712,9 @@ hands back to Git.
 -   Accept only full hexadecimal object ids (40 or 64 characters) for
     commits and trees, checked in both `domain` and `git`. A stored
     value can then never be read as an option or a revision expression.
+-   Branch names for new worktrees match a conservative pattern
+    (ASCII letters, digits, `-_./`; no leading `-`, no `..`), and
+    paths follow `--`.
 -   Known gap: clean/smudge filter drivers (`filter.<name>.*` in the
     repository's config) can run during `git status` and capture's
     `git add`. Tracked in the plan under Phase 6.4.
@@ -746,13 +762,15 @@ SHA-256 hash, storage path, and source metadata. Hashes detect later
 changes to stored artifacts; they do not prove that the original command
 or environment was trustworthy.
 
-Storage layout (the database exists today; `evidence/` and `logs/` arrive
+Storage layout (the database and `worktrees/` exist today; `evidence/` and `logs/` arrive
 in Phases 5 and 6):
 
 ``` text
 %LOCALAPPDATA%/
 └── Verity/
     ├── verity.db            (plus -wal and -shm while open)
+    ├── worktrees/
+    │   └── {12 hex digits of task id}/
     ├── evidence/
     │   └── {task-id}/
     │       └── {verification-run-id}/

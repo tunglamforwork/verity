@@ -4,8 +4,10 @@ mod error;
 mod projects;
 mod sessions;
 mod tasks;
+mod worktrees;
 
 pub use error::{ApplicationError, ApplicationResult};
 pub use projects::ProjectService;
 pub use sessions::SessionService;
 pub use tasks::TaskService;
+pub use worktrees::{WorktreeService, WorktreeStatus};

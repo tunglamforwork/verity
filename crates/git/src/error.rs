@@ -21,6 +21,20 @@ pub enum GitError {
     #[error("not a full Git object id: {0:?}")]
     InvalidObjectId(String),
 
+    /// Checked before it reaches the command line, like object ids.
+    #[error("not an acceptable branch name: {0:?}")]
+    InvalidBranchName(String),
+
+    #[error("a file or folder already exists at {}", .0.display())]
+    WorktreePathExists(PathBuf),
+
+    #[error("no linked worktree at {}", .0.display())]
+    WorktreeNotFound(PathBuf),
+
+    /// Removing it would lose work; pass `force` to remove it anyway.
+    #[error("the worktree at {} has uncommitted or untracked changes", .0.display())]
+    WorktreeDirty(PathBuf),
+
     #[error("`git {command}` timed out after {timeout:?}")]
     Timeout { command: String, timeout: Duration },
 

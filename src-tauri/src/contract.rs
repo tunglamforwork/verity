@@ -19,7 +19,8 @@ use verity_storage::StorageError;
 
 use crate::ipc::{
     BaselineDto, CreateProjectRequest, CreateTaskRequest, CriterionDto, IpcError,
-    ProjectDetailsDto, ProjectDto, RepoStatusDto, TaskDto, UpdateTaskRequest,
+    ProjectDetailsDto, ProjectDto, RemoveWorktreeRequest, RepoStatusDto, TaskDto,
+    UpdateTaskRequest, WorktreeDto,
 };
 
 fn fixture(name: &str) -> Value {
@@ -179,6 +180,8 @@ fn error_codes_match_the_contract() {
         ApplicationError::TaskNotFound(id),
         ApplicationError::SessionNotFound(id),
         ApplicationError::ChangeSetNotFound(id),
+        ApplicationError::WorktreeNotFound(id),
+        ApplicationError::Git(GitError::WorktreeDirty(PathBuf::new())),
         ApplicationError::Domain(DomainError::TaskNotEditable(TaskStatus::Completed)),
         ApplicationError::Domain(DomainError::EmptyTaskTitle),
         ApplicationError::Storage(StorageError::DuplicateProject(String::new())),
@@ -224,4 +227,22 @@ fn wire_enums_use_snake_case() {
     );
     assert_eq!(json!(TaskStatus::Archived), "archived");
     assert_eq!(json!(CriterionStatus::Inconclusive), "inconclusive");
+}
+
+#[test]
+fn worktree_dtos_match_the_fixtures() {
+    let fx = fixture("worktree.json");
+    let dto = WorktreeDto {
+        task_id: uuid("7d0f9a52-1a64-4c7e-8d0f-2f6a3b9c4e01"),
+        path: r"C:\Users\me\AppData\Local\Verity\worktrees\7d0f9a521a64".into(),
+        branch: "verity/task-7d0f9a521a64".into(),
+        created_at: "2026-11-28T10:05:00+00:00".into(),
+        missing: false,
+    };
+    assert_eq!(to_json(dto), fx["worktree"]);
+
+    let forced: RemoveWorktreeRequest = parse(&fx["removeRequest"]);
+    assert!(forced.force);
+    let plain: RemoveWorktreeRequest = parse(&fx["removeRequestWithoutForce"]);
+    assert!(!plain.force, "force defaults to false");
 }
