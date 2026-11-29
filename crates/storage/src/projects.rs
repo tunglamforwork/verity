@@ -5,6 +5,7 @@ use sqlx::{Row, SqlitePool, sqlite::SqliteRow};
 use uuid::Uuid;
 use verity_domain::Project;
 
+use crate::codec::path_to_str;
 use crate::database::Database;
 use crate::error::{StorageError, StorageResult};
 
@@ -77,12 +78,6 @@ impl ProjectRepository {
         .await?;
         rows.iter().map(project_from_row).collect()
     }
-}
-
-fn path_to_str(path: &Path) -> StorageResult<&str> {
-    path.to_str().ok_or_else(|| {
-        StorageError::CorruptData(format!("path is not valid UTF-8: {}", path.display()))
-    })
 }
 
 fn project_from_row(row: &SqliteRow) -> StorageResult<Project> {

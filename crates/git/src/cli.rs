@@ -1,4 +1,5 @@
-use std::ffi::OsString;
+use std::collections::HashMap;
+use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -7,6 +8,7 @@ use std::time::Duration;
 use tokio::process::Command;
 
 use crate::GitInspector;
+use crate::changes::{ChangeSnapshot, FileChange, FileChangeKind};
 use crate::error::{GitError, GitResult};
 use crate::info::RepoInfo;
 
@@ -18,6 +20,21 @@ const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 /// - `core.fsmonitor=false`: a repository's own config can name a program for
 ///   Git to run; repositories are untrusted input, so never honour it.
 const BASE_ARGS: [&str; 4] = ["-c", "core.quotepath=off", "-c", "core.fsmonitor=false"];
+
+/// Variables that would point Git at another repository or index. Verity's
+/// own environment must never decide which repository a command touches.
+const SCRUBBED_ENV: [&str; 6] = [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR",
+];
+
+/// Options for every comparison: never run a repository-configured external
+/// diff or text-conversion program, and detect renames.
+const DIFF_ARGS: [&str; 4] = ["--no-ext-diff", "--no-textconv", "--no-color", "-M"];
 
 /// [`GitInspector`] implemented by spawning the `git` executable.
 ///
@@ -56,7 +73,20 @@ impl GitCli {
     }
 
     async fn run(&self, cwd: Option<&Path>, args: &[&str]) -> GitResult<Output> {
+        self.run_with_env(cwd, args, &[]).await
+    }
+
+    async fn run_with_env(
+        &self,
+        cwd: Option<&Path>,
+        args: &[&str],
+        env: &[(&str, &OsStr)],
+    ) -> GitResult<Output> {
         let mut cmd = Command::new(&self.executable);
+        for key in SCRUBBED_ENV {
+            cmd.env_remove(key);
+        }
+        cmd.envs(env.iter().copied());
         cmd.args(BASE_ARGS)
             .args(args)
             .stdin(Stdio::null())
@@ -134,6 +164,63 @@ impl GitCli {
 
         Ok(current.map(str::to_owned))
     }
+
+    /// The object to compare against: `base`, or the empty tree.
+    async fn base_tree_ish(&self, root: &Path, base: Option<&str>) -> GitResult<String> {
+        match base {
+            Some(id) => Ok(id.to_owned()),
+            // Hashing it (rather than hard-coding the id) works for SHA-1 and
+            // SHA-256 repositories alike.
+            None => self
+                .run(Some(root), &["hash-object", "-w", "-t", "tree", "--stdin"])
+                .await?
+                .into_success()?
+                .stdout_text(),
+        }
+    }
+
+    /// Stage the whole work tree into a throwaway copy of the index and write
+    /// it as a tree object. Returns the tree id.
+    async fn write_work_tree(&self, root: &Path) -> GitResult<String> {
+        let index = self
+            .run(Some(root), &["rev-parse", "--git-path", "index"])
+            .await?
+            .into_success()?
+            .stdout_text()?;
+        // Relative to `root` unless Git printed an absolute path (worktrees).
+        let index = root.join(normalize_path(&index));
+
+        let scratch = tempfile::tempdir()?;
+        let temp_index = scratch.path().join("index");
+        // Starting from the real index lets `git add` skip unchanged files.
+        // A repository with nothing staged yet has no index; Git creates one.
+        if tokio::fs::try_exists(&index).await? {
+            tokio::fs::copy(&index, &temp_index).await?;
+        }
+        let env = [("GIT_INDEX_FILE", temp_index.as_os_str())];
+
+        self.run_with_env(Some(root), &["add", "--all", "--", "."], &env)
+            .await?
+            .into_success()?;
+        self.run_with_env(Some(root), &["write-tree"], &env)
+            .await?
+            .into_success()?
+            .stdout_text()
+    }
+
+    async fn diff_tree(
+        &self,
+        root: &Path,
+        format: &[&str],
+        from: &str,
+        to: &str,
+    ) -> GitResult<Output> {
+        let mut args = vec!["diff-tree", "-r"];
+        args.extend(format);
+        args.extend(DIFF_ARGS);
+        args.extend([from, to]);
+        self.run(Some(root), &args).await?.into_success()
+    }
 }
 
 impl GitInspector for GitCli {
@@ -192,6 +279,46 @@ impl GitInspector for GitCli {
             is_dirty: parsed.is_dirty,
         })
     }
+
+    async fn snapshot(&self, root: &Path, base: Option<&str>) -> GitResult<ChangeSnapshot> {
+        if let Some(id) = base {
+            check_object_id(id)?;
+        }
+        let tree = self.write_work_tree(root).await?;
+        let from = self.base_tree_ish(root, base).await?;
+
+        let names = self
+            .diff_tree(root, &["-z", "--name-status"], &from, &tree)
+            .await?;
+        let numbers = self
+            .diff_tree(root, &["-z", "--numstat"], &from, &tree)
+            .await?;
+        let files = parse_changes(&names.stdout_text_raw()?, &numbers.stdout_text_raw()?).map_err(
+            |detail| GitError::InvalidOutput {
+                command: names.command.clone(),
+                detail,
+            },
+        )?;
+
+        Ok(ChangeSnapshot {
+            base_commit: base.map(str::to_owned),
+            tree,
+            files,
+        })
+    }
+
+    async fn diff(&self, root: &Path, base: Option<&str>, tree: &str) -> GitResult<String> {
+        if let Some(id) = base {
+            check_object_id(id)?;
+        }
+        check_object_id(tree)?;
+        let from = self.base_tree_ish(root, base).await?;
+        let out = self
+            .diff_tree(root, &["-p", "--full-index"], &from, tree)
+            .await?;
+        // A patch carries file contents, which need not be UTF-8.
+        Ok(out.stdout_lossy())
+    }
 }
 
 struct Output {
@@ -216,6 +343,15 @@ impl Output {
             })
     }
 
+    /// Stdout as UTF-8, untrimmed: NUL-separated output must keep its exact
+    /// separators.
+    fn stdout_text_raw(&self) -> GitResult<String> {
+        String::from_utf8(self.stdout.clone()).map_err(|e| GitError::InvalidOutput {
+            command: self.command.clone(),
+            detail: e.to_string(),
+        })
+    }
+
     fn into_failure(self) -> GitError {
         GitError::CommandFailed {
             command: self.command,
@@ -236,6 +372,86 @@ impl Output {
 /// Git prints `C:/Users/me/repo` on Windows; rebuild it with native separators.
 fn normalize_path(raw: &str) -> PathBuf {
     Path::new(raw).components().collect()
+}
+
+/// Accept only a full SHA-1 or SHA-256 object id in hexadecimal.
+fn check_object_id(id: &str) -> GitResult<()> {
+    if matches!(id.len(), 40 | 64) && id.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Ok(())
+    } else {
+        Err(GitError::InvalidObjectId(id.to_owned()))
+    }
+}
+
+/// Join `diff-tree -z --name-status` and `diff-tree -z --numstat` output.
+///
+/// Name-status entries are `STATUS\0PATH\0`, or `R<score>\0OLD\0NEW\0` for
+/// renames and copies. Numstat entries are `ADD\tDEL\tPATH\0`, or
+/// `ADD\tDEL\t\0OLD\0NEW\0` for renames and copies; binary files count `-`.
+fn parse_changes(name_status: &str, numstat: &str) -> Result<Vec<FileChange>, String> {
+    let mut counts: HashMap<&str, (Option<u64>, Option<u64>)> = HashMap::new();
+    let mut tokens = numstat.split('\0');
+    while let Some(entry) = tokens.next() {
+        if entry.is_empty() {
+            continue;
+        }
+        let mut fields = entry.splitn(3, '\t');
+        let (Some(add), Some(del), Some(path)) = (fields.next(), fields.next(), fields.next())
+        else {
+            return Err(format!("malformed numstat entry {entry:?}"));
+        };
+        let path = if path.is_empty() {
+            let _old = tokens.next();
+            tokens
+                .next()
+                .filter(|p| !p.is_empty())
+                .ok_or_else(|| format!("numstat rename without paths: {entry:?}"))?
+        } else {
+            path
+        };
+        counts.insert(path, (add.parse().ok(), del.parse().ok()));
+    }
+
+    let mut files = Vec::new();
+    let mut tokens = name_status.split('\0');
+    while let Some(status) = tokens.next() {
+        if status.is_empty() {
+            continue;
+        }
+        let mut next_path = || {
+            tokens
+                .next()
+                .filter(|p| !p.is_empty())
+                .map(str::to_owned)
+                .ok_or_else(|| format!("status {status:?} without a path"))
+        };
+        let (kind, old_path, path) = match status.as_bytes()[0] {
+            b'A' => (FileChangeKind::Added, None, next_path()?),
+            b'M' => (FileChangeKind::Modified, None, next_path()?),
+            b'D' => (FileChangeKind::Deleted, None, next_path()?),
+            b'T' => (FileChangeKind::TypeChanged, None, next_path()?),
+            b'R' | b'C' => {
+                let old = next_path()?;
+                let kind = if status.starts_with('R') {
+                    FileChangeKind::Renamed
+                } else {
+                    FileChangeKind::Copied
+                };
+                (kind, Some(old), next_path()?)
+            }
+            _ => return Err(format!("unknown change status {status:?}")),
+        };
+        let (additions, deletions) = counts.get(path.as_str()).copied().unwrap_or((None, None));
+        files.push(FileChange {
+            path,
+            old_path,
+            kind,
+            additions,
+            deletions,
+        });
+    }
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(files)
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -308,6 +524,72 @@ mod parse_tests {
             "# branch.oid {OID}\0# branch.head main\0# branch.upstream origin/main\0# branch.ab +1 -0\0"
         );
         assert!(!parse_status(&out).is_dirty);
+    }
+
+    #[test]
+    fn object_ids_must_be_full_hex() {
+        assert!(check_object_id(OID).is_ok());
+        assert!(check_object_id(&"a".repeat(64)).is_ok());
+        let too_short = &OID[..39];
+        let too_long = format!("{OID}0");
+        let not_hex = OID.replace('0', "g");
+        for bad in ["", "HEAD", "--output=x", too_short, &too_long, &not_hex] {
+            assert!(
+                matches!(check_object_id(bad), Err(GitError::InvalidObjectId(_))),
+                "{bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn changes_join_status_and_counts() {
+        let names = "M\0src/a.rs\0A\0new ü.txt\0D\0gone.txt\0R087\0old.rs\0moved.rs\0T\0link\0";
+        let numbers = "3\t1\tsrc/a.rs\0-\t-\tnew ü.txt\x000\t9\tgone.txt\x001\t1\t\0old.rs\0moved.rs\x000\t0\tlink\0";
+        let files = parse_changes(names, numbers).unwrap();
+        let by_path = |p: &str| files.iter().find(|f| f.path == p).unwrap().clone();
+
+        assert_eq!(files.len(), 5);
+        assert_eq!(files[0].path, "gone.txt", "sorted by path");
+        assert_eq!(
+            by_path("src/a.rs"),
+            FileChange {
+                path: "src/a.rs".into(),
+                old_path: None,
+                kind: FileChangeKind::Modified,
+                additions: Some(3),
+                deletions: Some(1),
+            }
+        );
+        let binary = by_path("new ü.txt");
+        assert_eq!(binary.kind, FileChangeKind::Added);
+        assert_eq!((binary.additions, binary.deletions), (None, None));
+        let moved = by_path("moved.rs");
+        assert_eq!(moved.kind, FileChangeKind::Renamed);
+        assert_eq!(moved.old_path.as_deref(), Some("old.rs"));
+        assert_eq!((moved.additions, moved.deletions), (Some(1), Some(1)));
+        assert_eq!(by_path("link").kind, FileChangeKind::TypeChanged);
+    }
+
+    #[test]
+    fn copies_keep_their_source() {
+        let files = parse_changes("C100\0a.txt\0b.txt\0", "0\t0\t\0a.txt\0b.txt\0").unwrap();
+        assert_eq!(files[0].kind, FileChangeKind::Copied);
+        assert_eq!(files[0].old_path.as_deref(), Some("a.txt"));
+        assert_eq!(files[0].additions, Some(0));
+    }
+
+    #[test]
+    fn empty_diff_has_no_changes() {
+        assert_eq!(parse_changes("", ""), Ok(vec![]));
+    }
+
+    #[test]
+    fn malformed_changes_are_errors_not_panics() {
+        assert!(parse_changes("M\0", "").is_err());
+        assert!(parse_changes("Z\0x\0", "").is_err());
+        assert!(parse_changes("R100\0only-old\0", "").is_err());
+        assert!(parse_changes("", "garbage\0").is_err());
+        assert!(parse_changes("", "1\t1\t\0old-only\0").is_err());
     }
 
     #[test]

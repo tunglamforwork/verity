@@ -5,6 +5,7 @@ use chrono::{DateTime, SubsecRound, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::change_set::Baseline;
 use crate::criterion::{AcceptanceCriterion, CriterionDraft, CriterionStatus};
 use crate::error::{DomainError, DomainResult};
 
@@ -76,6 +77,10 @@ pub struct Task {
     pub updated_at: DateTime<Utc>,
     pub started_at: Option<DateTime<Utc>>,
     pub completed_at: Option<DateTime<Utc>>,
+    /// What the task's changes are measured against, recorded by
+    /// [`Task::start`]. `None` for drafts, and for tasks started before
+    /// baselines were recorded.
+    pub baseline: Option<Baseline>,
 }
 
 impl Task {
@@ -101,6 +106,7 @@ impl Task {
             updated_at: now,
             started_at: None,
             completed_at: None,
+            baseline: None,
         })
     }
 
@@ -117,6 +123,7 @@ impl Task {
         updated_at: DateTime<Utc>,
         started_at: Option<DateTime<Utc>>,
         completed_at: Option<DateTime<Utc>>,
+        baseline: Option<Baseline>,
     ) -> DomainResult<Self> {
         let title = validate_title(title)?;
         let description = validate_description(description)?;
@@ -132,6 +139,9 @@ impl Task {
         if matches!(status, TaskStatus::Active | TaskStatus::Completed) && criteria.is_empty() {
             return Err(DomainError::NoCriteria);
         }
+        let baseline = baseline
+            .map(|b| Baseline::new(b.commit, b.was_dirty))
+            .transpose()?;
         Ok(Self {
             id,
             project_id,
@@ -143,6 +153,7 @@ impl Task {
             updated_at,
             started_at,
             completed_at,
+            baseline,
         })
     }
 
@@ -178,13 +189,16 @@ impl Task {
         Ok(())
     }
 
-    /// `Draft → Active`. Requires at least one acceptance criterion.
-    pub fn start(&mut self) -> DomainResult<()> {
+    /// `Draft → Active`. Requires at least one acceptance criterion, and
+    /// records the repository state the task's changes will be measured
+    /// against.
+    pub fn start(&mut self, baseline: Baseline) -> DomainResult<()> {
         self.expect_status(TaskStatus::Draft, TaskStatus::Active)?;
         if self.criteria.is_empty() {
             return Err(DomainError::NoCriteria);
         }
         self.status = TaskStatus::Active;
+        self.baseline = Some(baseline);
         self.started_at = Some(self.touch());
         Ok(())
     }
@@ -415,7 +429,7 @@ mod tests {
     #[test]
     fn happy_path_lifecycle_records_timestamps() {
         let mut t = task(&["works"]);
-        t.start().unwrap();
+        t.start(Baseline::default()).unwrap();
         assert_eq!(t.status, TaskStatus::Active);
         assert!(t.started_at.is_some());
         assert!(t.completed_at.is_none());
@@ -431,7 +445,10 @@ mod tests {
     #[test]
     fn cannot_start_without_criteria() {
         let mut t = task(&[]);
-        assert_eq!(t.start().unwrap_err(), DomainError::NoCriteria);
+        assert_eq!(
+            t.start(Baseline::default()).unwrap_err(),
+            DomainError::NoCriteria
+        );
         assert_eq!(t.status, TaskStatus::Draft);
         assert!(t.started_at.is_none());
     }
@@ -446,12 +463,12 @@ mod tests {
                 to: TaskStatus::Completed
             }
         );
-        t.start().unwrap();
-        assert!(t.start().is_err());
+        t.start(Baseline::default()).unwrap();
+        assert!(t.start(Baseline::default()).is_err());
 
         t.archive().unwrap();
         assert!(t.archive().is_err());
-        assert!(t.start().is_err());
+        assert!(t.start(Baseline::default()).is_err());
         assert!(t.complete().is_err());
     }
 
@@ -548,7 +565,7 @@ mod tests {
     #[test]
     fn active_task_cannot_lose_all_criteria() {
         let mut t = task(&["a"]);
-        t.start().unwrap();
+        t.start(Baseline::default()).unwrap();
         assert_eq!(
             t.update("t", "", vec![]).unwrap_err(),
             DomainError::NoCriteria
@@ -561,7 +578,7 @@ mod tests {
         let mut t = task(&[]);
         t.update("t", "", vec![]).unwrap();
         t.update("t", "", vec![draft("a")]).unwrap();
-        t.start().unwrap();
+        t.start(Baseline::default()).unwrap();
         t.update("t2", "", vec![keep(&t.criteria[0].clone()), draft("b")])
             .unwrap();
         assert_eq!(t.criteria.len(), 2);
@@ -570,7 +587,7 @@ mod tests {
     #[test]
     fn completed_and_archived_tasks_are_read_only() {
         let mut t = task(&["a"]);
-        t.start().unwrap();
+        t.start(Baseline::default()).unwrap();
         t.complete().unwrap();
         assert_eq!(
             t.update("t", "", vec![keep(&t.criteria[0].clone())])
@@ -588,7 +605,7 @@ mod tests {
     fn mutations_advance_updated_at_monotonically() {
         let mut t = task(&["a"]);
         let created = t.updated_at;
-        t.start().unwrap();
+        t.start(Baseline::default()).unwrap();
         assert!(t.updated_at >= created);
         assert_eq!(t.started_at, Some(t.updated_at));
     }
@@ -608,6 +625,7 @@ mod tests {
                 t.updated_at,
                 None,
                 None,
+                None,
             )
         };
         assert!(rebuild(TaskStatus::Draft, t.criteria.clone()).is_ok());
@@ -622,6 +640,43 @@ mod tests {
             rebuild(TaskStatus::Draft, foreign).unwrap_err(),
             DomainError::CriterionNotFound(_)
         ));
+    }
+
+    #[test]
+    fn start_records_the_baseline_and_from_parts_rechecks_it() {
+        let mut t = task(&["a"]);
+        let baseline = Baseline::new(Some("ab".repeat(20)), true).unwrap();
+        t.start(baseline.clone()).unwrap();
+        assert_eq!(t.baseline, Some(baseline));
+
+        let corrupt = Baseline {
+            commit: Some("HEAD".into()),
+            was_dirty: false,
+        };
+        assert_eq!(
+            Task::from_parts(
+                t.id,
+                t.project_id,
+                t.title.clone(),
+                t.description.clone(),
+                t.status,
+                t.criteria.clone(),
+                t.created_at,
+                t.updated_at,
+                t.started_at,
+                None,
+                Some(corrupt),
+            )
+            .unwrap_err(),
+            DomainError::InvalidObjectId("HEAD".into())
+        );
+    }
+
+    #[test]
+    fn failed_start_records_no_baseline() {
+        let mut t = task(&[]);
+        assert!(t.start(Baseline::default()).is_err());
+        assert_eq!(t.baseline, None);
     }
 
     #[test]

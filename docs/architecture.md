@@ -210,6 +210,7 @@ erDiagram
     TASK ||--o{ ACCEPTANCE_CRITERION : defines
     TASK ||--o{ AGENT_SESSION : tracks
     AGENT_SESSION ||--o{ CHANGE_SET : produces
+    CHANGE_SET ||--o{ CHANGED_FILE : lists
     TASK ||--o{ VERIFICATION_RUN : has
     VERIFICATION_RUN ||--o{ VERIFICATION_CHECK : contains
     VERIFICATION_CHECK ||--o{ EVIDENCE : supported_by
@@ -227,6 +228,8 @@ erDiagram
         string title
         text description
         string status
+        string baseline_commit
+        bool baseline_dirty
     }
     ACCEPTANCE_CRITERION {
         uuid id PK
@@ -240,6 +243,8 @@ erDiagram
         uuid task_id FK
         string agent_type
         string working_directory
+        string external_id
+        string status
         datetime started_at
         datetime ended_at
     }
@@ -247,7 +252,16 @@ erDiagram
         uuid id PK
         uuid session_id FK
         string base_commit
-        string head_commit
+        string snapshot_tree
+        datetime captured_at
+    }
+    CHANGED_FILE {
+        uuid change_set_id FK
+        string path
+        string old_path
+        string kind
+        int additions
+        int deletions
     }
     VERIFICATION_RUN {
         uuid id PK
@@ -287,7 +301,7 @@ erDiagram
 -   **AgentSession:** agent type, task association, working directory,
     start/end times, session status.
 -   **ChangeSet:** baseline and resulting Git references plus
-    changed-file metadata.
+    changed-file metadata. See "Baselines and change sets" below.
 -   **VerificationRun:** one independent attempt to verify a task.
 -   **VerificationCheck:** a single command or review step within a run.
 -   **Evidence:** durable reference to output, diff, log, screenshot, or
@@ -329,6 +343,32 @@ pub enum VerificationMethod {
     EvidenceRequired,
 }
 ```
+
+### Baselines and change sets
+
+-   **Baseline.** Starting a task records the project's HEAD commit (or
+    none, for a repository with no commits) and whether the work tree
+    was already dirty. Starting fails if the repository cannot be read.
+    A dirty baseline means uncommitted changes that predate the task
+    will appear in its change sets; the UI must say so rather than
+    attribute them to the agent.
+-   **Capture.** A change set is a point-in-time capture of a session's
+    working directory against the task's baseline. It covers committed,
+    staged, unstaged and untracked (non-ignored) changes: Verity stages
+    the whole work tree into a *temporary copy* of the index (the user's
+    index is never touched), writes it as a Git tree, and diffs the
+    baseline against that tree. The tree id is stored as
+    `snapshot_tree`, so the exact patch can be rebuilt later even after
+    the files change. Each capture is a new, immutable change set.
+-   **Side effects.** Capturing writes blob and tree objects into the
+    repository's object database, as `git stash` does. Nothing
+    references them, so Git's garbage collection may prune them after
+    its expiry period. Durable evidence must copy the patch out (Phase
+    5) rather than rely on the tree surviving.
+-   **Working directory.** A session's working directory must resolve
+    to the task's registered repository; the work tree's top level is
+    stored. Worktree support (see the plan, Phase 3.1) widens this to
+    the task's approved worktrees.
 
 ### Status model
 
@@ -643,6 +683,25 @@ privilege.
 -   Reject path traversal.
 -   Restrict operations to registered projects and approved worktrees.
 -   Do not trust frontend-supplied process IDs or arbitrary paths.
+
+### Git boundary
+
+Repositories are untrusted, and so is any value Verity stored and later
+hands back to Git.
+
+-   Pass arguments as arrays; never build a command string.
+-   Disable repository-configured programs Git would otherwise run:
+    `core.fsmonitor=false` on every call, `--no-ext-diff --no-textconv`
+    on every diff.
+-   Remove `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` and the object
+    directory variables from Git's environment, so Verity's own
+    environment can never point a command at another repository.
+-   Accept only full hexadecimal object ids (40 or 64 characters) for
+    commits and trees, checked in both `domain` and `git`. A stored
+    value can then never be read as an option or a revision expression.
+-   Known gap: clean/smudge filter drivers (`filter.<name>.*` in the
+    repository's config) can run during `git status` and capture's
+    `git add`. Tracked in the plan under Phase 6.4.
 
 ### Process runner boundary --- critical
 

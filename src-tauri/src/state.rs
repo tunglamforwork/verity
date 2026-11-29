@@ -24,7 +24,11 @@ impl Services {
         tracing::info!(path = %db_path.display(), "database ready");
         Ok(Self {
             projects: Projects::new(ProjectRepository::new(&db), GitCli::new()),
-            tasks: Tasks::new(TaskRepository::new(&db), ProjectRepository::new(&db)),
+            tasks: Tasks::new(
+                TaskRepository::new(&db),
+                ProjectRepository::new(&db),
+                GitCli::new(),
+            ),
         })
     }
 

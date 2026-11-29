@@ -18,8 +18,8 @@ use verity_git::GitError;
 use verity_storage::StorageError;
 
 use crate::ipc::{
-    CreateProjectRequest, CreateTaskRequest, CriterionDto, IpcError, ProjectDetailsDto, ProjectDto,
-    RepoStatusDto, TaskDto, UpdateTaskRequest,
+    BaselineDto, CreateProjectRequest, CreateTaskRequest, CriterionDto, IpcError,
+    ProjectDetailsDto, ProjectDto, RepoStatusDto, TaskDto, UpdateTaskRequest,
 };
 
 fn fixture(name: &str) -> Value {
@@ -125,6 +125,10 @@ fn task_dto_serializes_to_the_fixture() {
         updated_at: "2026-11-28T10:00:00+00:00".into(),
         started_at: Some("2026-11-28T10:00:00+00:00".into()),
         completed_at: None,
+        baseline: Some(BaselineDto {
+            commit: Some("08b4f15c0ffee0c0ffee0c0ffee0c0ffee0c0ffe".into()),
+            was_dirty: true,
+        }),
     };
 
     assert_eq!(to_json(task), fixture("task.json")["task"]);
@@ -173,6 +177,8 @@ fn error_codes_match_the_contract() {
     let errors = [
         ApplicationError::ProjectNotFound(id),
         ApplicationError::TaskNotFound(id),
+        ApplicationError::SessionNotFound(id),
+        ApplicationError::ChangeSetNotFound(id),
         ApplicationError::Domain(DomainError::TaskNotEditable(TaskStatus::Completed)),
         ApplicationError::Domain(DomainError::EmptyTaskTitle),
         ApplicationError::Storage(StorageError::DuplicateProject(String::new())),

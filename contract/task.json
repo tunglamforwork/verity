@@ -22,7 +22,11 @@
     "createdAt": "2026-11-28T09:30:00+00:00",
     "updatedAt": "2026-11-28T10:00:00+00:00",
     "startedAt": "2026-11-28T10:00:00+00:00",
-    "completedAt": null
+    "completedAt": null,
+    "baseline": {
+      "commit": "08b4f15c0ffee0c0ffee0c0ffee0c0ffee0c0ffe",
+      "wasDirty": true
+    }
   },
   "createRequest": {
     "projectId": "0b6f3a0e-5a41-4f0e-9d58-6a3f6f1f2a10",

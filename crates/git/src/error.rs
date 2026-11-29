@@ -16,6 +16,11 @@ pub enum GitError {
     #[error("not a Git repository: {}", .0.display())]
     NotARepository(PathBuf),
 
+    /// Ids are checked before they reach the command line, so a stored value
+    /// can never be read by Git as an option or a revision expression.
+    #[error("not a full Git object id: {0:?}")]
+    InvalidObjectId(String),
+
     #[error("`git {command}` timed out after {timeout:?}")]
     Timeout { command: String, timeout: Duration },
 

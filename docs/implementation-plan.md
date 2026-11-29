@@ -134,9 +134,9 @@ These rules apply to people and to Claude Code alike.
 **Deliverable:** a task has a traceable working session and change set.
 
 ### 3.1 Git capture
-- [ ] Capture baseline commit when a task starts.
-- [ ] Compute changed files and the final diff against the baseline (committed, staged and unstaged, plus untracked).
-- [ ] Domain: `AgentSession`, `ChangeSet`, `ChangedFile`. Migration `0003`: `agent_sessions`, `change_sets`, `changed_files`.
+- [x] Capture baseline commit when a task starts. `task_start` records HEAD (none for a repository without commits) plus whether the work tree was already dirty, and fails if the repository cannot be read. Exposed as `TaskDto.baseline`.
+- [x] Compute changed files and the final diff against the baseline (committed, staged and unstaged, plus untracked). `GitInspector::snapshot` stages the work tree into a temporary index copy, writes a tree, and diffs the baseline against it (name-status plus numstat, renames detected); `GitInspector::diff` rebuilds the patch from the stored tree. Object ids are validated before reaching Git, and the inherited `GIT_*` repository variables are scrubbed.
+- [x] Domain: `AgentSession`, `ChangeSet`, `ChangedFile` (plus `Baseline`, `AgentType`, `SessionStatus`). Migration `0003`: `agent_sessions`, `change_sets`, `changed_files`, and `baseline_commit`/`baseline_dirty` on `tasks`. `SessionRepository`, `ChangeSetRepository` and `SessionService` (start, finish, list, capture, list change sets, diff) exist and are tested; their IPC commands are the 3.3 commands item.
 - [ ] Worktree lifecycle in `git`: create per task, list, remove, prune. Refuse to delete a worktree with unsaved changes unless told to.
 
 ### 3.2 Filesystem observer
@@ -155,6 +155,7 @@ These rules apply to people and to Claude Code alike.
 ### 3.4 Frontend
 - [ ] Live execution screen: session status, detected changes, diff viewer.
 - [ ] Surface attribution confidence in the UI so it is never implied to be stronger than it is.
+- [ ] Show the task baseline in task detail, and warn when `baseline.wasDirty`: those uncommitted changes predate the task and will appear in its change sets.
 
 **Done when:** start a task, work in its worktree with an agent, and see a persisted change set tied to that task and session.
 
@@ -209,6 +210,7 @@ These rules apply to people and to Claude Code alike.
 - [ ] Migration `0005`: `evidence`, `proof_reports`.
 - [ ] Evidence record: id, originating check, timestamp, hash, path, source metadata.
 - [ ] Re-verify hashes on read. Surface "artifact changed since capture" clearly. Do not claim hashes prove the original run was trustworthy.
+- [ ] Store each change set's patch as evidence. Its `snapshot_tree` is unreferenced in the repository, so Git's garbage collection may eventually prune it.
 
 ### 5.2 Criteria and verdicts
 - [ ] Criterion ↔ check mapping (user-defined in the UI; no LLM-decided mapping).
@@ -244,6 +246,7 @@ These rules apply to people and to Claude Code alike.
 
 ### 6.4 Security review
 - [ ] Review Tauri capabilities and CSP; audit every command for path and ownership validation.
+- [ ] Repository-configured clean/smudge filter drivers (`filter.<name>.clean`, `.process`) can run during `git status` and change capture (`git add` into the temporary index). Decide how to neutralize them (for example, override every driver named in `.gitattributes` with `-c filter.<name>.clean=cat`) and add a test that fails when the control is removed.
 
 ### 6.5 Packaging
 - [ ] Packaging: MSI/NSIS installer, code signing, update strategy decision.

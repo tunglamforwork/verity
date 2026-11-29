@@ -12,14 +12,14 @@ use tauri_plugin_dialog::DialogExt;
 use uuid::Uuid;
 use verity_application::{ApplicationError, ProjectService, TaskService};
 use verity_domain::{
-    AcceptanceCriterion, CriterionDraft, CriterionStatus, DomainError, Project, Task, TaskStatus,
-    VerificationMethod,
+    AcceptanceCriterion, Baseline, CriterionDraft, CriterionStatus, DomainError, Project, Task,
+    TaskStatus, VerificationMethod,
 };
 use verity_git::{GitCli, GitError, RepoInfo};
 use verity_storage::StorageError;
 
 pub type Projects = ProjectService<GitCli>;
-pub type Tasks = TaskService;
+pub type Tasks = TaskService<GitCli>;
 
 /// The error every failing command returns: `{ code, message, details? }`.
 ///
@@ -53,11 +53,18 @@ impl From<ApplicationError> for IpcError {
             ApplicationError::ProjectNotFound(_) => "project_not_found",
             ApplicationError::TaskNotFound(_)
             | ApplicationError::Storage(StorageError::TaskNotFound(_)) => "task_not_found",
-            // The request was well-formed, but the task's current status forbids it.
+            ApplicationError::SessionNotFound(_)
+            | ApplicationError::Storage(StorageError::SessionNotFound(_)) => "session_not_found",
+            ApplicationError::ChangeSetNotFound(_) => "change_set_not_found",
+            // The request was well-formed, but the current status forbids it.
             ApplicationError::Domain(
-                DomainError::TaskNotEditable(_) | DomainError::InvalidTaskTransition { .. },
+                DomainError::TaskNotEditable(_)
+                | DomainError::InvalidTaskTransition { .. }
+                | DomainError::TaskNotActive(_)
+                | DomainError::InvalidSessionTransition { .. }
+                | DomainError::NoBaseline,
             ) => "invalid_state",
-            ApplicationError::Domain(_) => "invalid_input",
+            ApplicationError::Domain(_) | ApplicationError::OutsideProject(_) => "invalid_input",
             ApplicationError::Storage(StorageError::DuplicateProject(_)) => "duplicate_project",
             ApplicationError::Storage(_) => "storage_error",
             ApplicationError::Git(GitError::NotInstalled) => "git_not_installed",
@@ -71,7 +78,10 @@ impl From<ApplicationError> for IpcError {
         let details = match &err {
             ApplicationError::Git(
                 GitError::PathNotFound(path) | GitError::NotARepository(path),
-            ) => Some(json!({ "path": path.display().to_string() })),
+            )
+            | ApplicationError::OutsideProject(path) => {
+                Some(json!({ "path": path.display().to_string() }))
+            }
             _ => None,
         };
         Self {
@@ -267,6 +277,26 @@ impl From<AcceptanceCriterion> for CriterionDto {
     }
 }
 
+/// The repository state a task's changes are measured against.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BaselineDto {
+    /// `None` when the repository had no commits.
+    pub commit: Option<String>,
+    /// Uncommitted changes already existed when the task started, so change
+    /// sets may include work that predates the agent.
+    pub was_dirty: bool,
+}
+
+impl From<Baseline> for BaselineDto {
+    fn from(b: Baseline) -> Self {
+        Self {
+            commit: b.commit,
+            was_dirty: b.was_dirty,
+        }
+    }
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TaskDto {
@@ -280,6 +310,9 @@ pub struct TaskDto {
     pub updated_at: String,
     pub started_at: Option<String>,
     pub completed_at: Option<String>,
+    /// Recorded when the task starts; `None` for drafts and for tasks started
+    /// before baselines were recorded.
+    pub baseline: Option<BaselineDto>,
 }
 
 impl From<Task> for TaskDto {
@@ -295,6 +328,7 @@ impl From<Task> for TaskDto {
             updated_at: t.updated_at.to_rfc3339(),
             started_at: t.started_at.map(|d| d.to_rfc3339()),
             completed_at: t.completed_at.map(|d| d.to_rfc3339()),
+            baseline: t.baseline.map(Into::into),
         }
     }
 }
@@ -419,6 +453,7 @@ mod tests {
         assert_eq!(v["projectId"], json!(project_id));
         assert_eq!(v["status"], "draft");
         assert_eq!(v["startedAt"], json!(null));
+        assert_eq!(v["baseline"], json!(null));
         assert_eq!(v["criteria"][0]["verificationMethod"], "manual");
         assert_eq!(v["criteria"][0]["status"], "unverified");
     }
@@ -454,6 +489,18 @@ mod tests {
             "task_not_found"
         );
         assert_eq!(code(DomainError::EmptyTaskTitle.into()), "invalid_input");
+        assert_eq!(code(DomainError::NoBaseline.into()), "invalid_state");
+        assert_eq!(
+            code(DomainError::TaskNotActive(TaskStatus::Draft).into()),
+            "invalid_state"
+        );
+        assert_eq!(
+            code(DomainError::InvalidObjectId("x".into()).into()),
+            "invalid_input"
+        );
+        let outside = IpcError::from(ApplicationError::OutsideProject(PathBuf::from(r"C:\y")));
+        assert_eq!(outside.code, "invalid_input");
+        assert_eq!(outside.details, Some(json!({ "path": r"C:\y" })));
         assert_eq!(code(DomainError::NoCriteria.into()), "invalid_input");
         assert_eq!(
             code(DomainError::TaskNotEditable(TaskStatus::Completed).into()),

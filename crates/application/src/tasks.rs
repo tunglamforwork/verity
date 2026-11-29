@@ -1,5 +1,6 @@
 use uuid::Uuid;
-use verity_domain::{CriterionDraft, DomainResult, Task};
+use verity_domain::{Baseline, CriterionDraft, DomainResult, Project, Task};
+use verity_git::GitInspector;
 use verity_storage::{ProjectRepository, TaskRepository};
 
 use crate::error::{ApplicationError, ApplicationResult};
@@ -8,14 +9,19 @@ use crate::error::{ApplicationError, ApplicationResult};
 /// lifecycle. Business rules live on [`Task`]; this layer loads, applies and
 /// persists.
 #[derive(Debug, Clone)]
-pub struct TaskService {
+pub struct TaskService<G> {
     tasks: TaskRepository,
     projects: ProjectRepository,
+    git: G,
 }
 
-impl TaskService {
-    pub fn new(tasks: TaskRepository, projects: ProjectRepository) -> Self {
-        Self { tasks, projects }
+impl<G: GitInspector> TaskService<G> {
+    pub fn new(tasks: TaskRepository, projects: ProjectRepository, git: G) -> Self {
+        Self {
+            tasks,
+            projects,
+            git,
+        }
     }
 
     /// Create a draft task in a registered project.
@@ -58,9 +64,17 @@ impl TaskService {
             .await
     }
 
-    /// `Draft → Active`.
+    /// `Draft → Active`, recording the project's current HEAD and whether
+    /// its work tree was already dirty as the task's baseline. Fails if the
+    /// repository cannot be read, since there would be nothing to measure the
+    /// task's changes against.
     pub async fn start(&self, id: Uuid) -> ApplicationResult<Task> {
-        self.mutate(id, Task::start).await
+        let mut task = self.get(id).await?;
+        let project = self.require_project(task.project_id).await?;
+        let info = self.git.inspect(&project.root_path).await?;
+        task.start(Baseline::new(info.head_commit, info.is_dirty)?)?;
+        self.tasks.save(&task).await?;
+        Ok(task)
     }
 
     /// `Active → Completed`.
@@ -84,38 +98,56 @@ impl TaskService {
         Ok(task)
     }
 
-    async fn require_project(&self, id: Uuid) -> ApplicationResult<()> {
-        match self.projects.get(id).await? {
-            Some(_) => Ok(()),
-            None => Err(ApplicationError::ProjectNotFound(id)),
-        }
+    async fn require_project(&self, id: Uuid) -> ApplicationResult<Project> {
+        self.projects
+            .get(id)
+            .await?
+            .ok_or(ApplicationError::ProjectNotFound(id))
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+    use std::process::Command;
+
     use tempfile::TempDir;
-    use verity_domain::{
-        CriterionStatus, DomainError, Project, TaskStatus, VerificationMethod::Automated,
-    };
+    use verity_domain::{CriterionStatus, DomainError, TaskStatus, VerificationMethod::Automated};
+    use verity_git::{GitCli, GitError};
     use verity_storage::Database;
 
     use super::*;
+    use crate::ProjectService;
 
-    async fn service() -> (TempDir, TaskService, Project) {
+    fn git(cwd: &Path, args: &[&str]) -> String {
+        let out = Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .current_dir(cwd)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}: {out:?}");
+        String::from_utf8(out.stdout).unwrap().trim().to_owned()
+    }
+
+    /// A task service over a fresh database and a registered repository with
+    /// one commit. The temp dir holds both.
+    async fn service() -> (TempDir, TaskService<GitCli>, Project) {
         let dir = tempfile::tempdir().unwrap();
         let db = Database::open(&dir.path().join("app.db")).await.unwrap();
-        let root = if cfg!(windows) {
-            "C:\\repos\\verity"
-        } else {
-            "/repos/verity"
-        };
-        let project = Project::new("verity", root, None).unwrap();
+        let root = dir.path().join("repo");
+        std::fs::create_dir(&root).unwrap();
+        git(&root, &["init", "-q", "-b", "main"]);
+        git(&root, &["commit", "-q", "--allow-empty", "-m", "init"]);
         let projects = ProjectRepository::new(&db);
-        projects.insert(&project).await.unwrap();
+        let project = ProjectService::new(projects.clone(), GitCli::new())
+            .register(&root, None)
+            .await
+            .unwrap();
         (
             dir,
-            TaskService::new(TaskRepository::new(&db), projects),
+            TaskService::new(TaskRepository::new(&db), projects, GitCli::new()),
             project,
         )
     }
@@ -202,6 +234,70 @@ mod tests {
         let archived = svc.archive(task.id).await.unwrap();
         assert_eq!(svc.get(task.id).await.unwrap().status, TaskStatus::Archived);
         assert!(archived.updated_at >= done.updated_at);
+    }
+
+    #[tokio::test]
+    async fn start_records_head_and_dirty_state_as_the_baseline() {
+        let (_dir, svc, project) = service().await;
+        let head = git(&project.root_path, &["rev-parse", "HEAD"]);
+        let clean = svc
+            .create(project.id, "t".into(), "".into(), criteria(&["a"]))
+            .await
+            .unwrap();
+        let dirty = svc
+            .create(project.id, "t".into(), "".into(), criteria(&["a"]))
+            .await
+            .unwrap();
+
+        let clean = svc.start(clean.id).await.unwrap();
+        std::fs::write(project.root_path.join("wip.txt"), "x").unwrap();
+        let dirty = svc.start(dirty.id).await.unwrap();
+
+        assert_eq!(
+            clean.baseline,
+            Some(Baseline::new(Some(head.clone()), false).unwrap())
+        );
+        assert_eq!(
+            dirty.baseline,
+            Some(Baseline::new(Some(head), true).unwrap())
+        );
+        assert_eq!(svc.get(dirty.id).await.unwrap(), dirty);
+    }
+
+    #[tokio::test]
+    async fn start_in_a_repository_without_commits_has_no_baseline_commit() {
+        let (dir, svc, _) = service().await;
+        let fresh = dir.path().join("fresh");
+        std::fs::create_dir(&fresh).unwrap();
+        git(&fresh, &["init", "-q", "-b", "main"]);
+        let project = ProjectService::new(svc.projects.clone(), GitCli::new())
+            .register(&fresh, None)
+            .await
+            .unwrap();
+        let task = svc
+            .create(project.id, "t".into(), "".into(), criteria(&["a"]))
+            .await
+            .unwrap();
+
+        let started = svc.start(task.id).await.unwrap();
+
+        assert_eq!(started.baseline, Some(Baseline::new(None, false).unwrap()));
+    }
+
+    #[tokio::test]
+    async fn start_fails_without_a_readable_repository_and_saves_nothing() {
+        let (_dir, svc, project) = service().await;
+        let task = svc
+            .create(project.id, "t".into(), "".into(), criteria(&["a"]))
+            .await
+            .unwrap();
+        std::fs::remove_dir_all(&project.root_path).unwrap();
+
+        assert!(matches!(
+            svc.start(task.id).await.unwrap_err(),
+            ApplicationError::Git(GitError::PathNotFound(_))
+        ));
+        assert_eq!(svc.get(task.id).await.unwrap(), task);
     }
 
     #[tokio::test]
