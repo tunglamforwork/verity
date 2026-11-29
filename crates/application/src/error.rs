@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use thiserror::Error;
 use uuid::Uuid;
 use verity_domain::DomainError;
@@ -13,6 +15,16 @@ pub enum ApplicationError {
 
     #[error("task not found: {0}")]
     TaskNotFound(Uuid),
+
+    #[error("agent session not found: {0}")]
+    SessionNotFound(Uuid),
+
+    #[error("change set not found: {0}")]
+    ChangeSetNotFound(Uuid),
+
+    /// A directory that is not inside the task's registered repository.
+    #[error("not inside the task's project repository: {}", .0.display())]
+    OutsideProject(PathBuf),
 
     #[error(transparent)]
     Domain(#[from] DomainError),

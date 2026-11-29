@@ -1,4 +1,5 @@
 [
+  "change_set_not_found",
   "duplicate_project",
   "git_error",
   "git_not_installed",
@@ -8,6 +9,7 @@
   "not_a_repository",
   "path_not_found",
   "project_not_found",
+  "session_not_found",
   "storage_error",
   "task_not_found"
 ]

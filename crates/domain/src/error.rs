@@ -1,6 +1,7 @@
 use thiserror::Error;
 use uuid::Uuid;
 
+use crate::session::SessionStatus;
 use crate::task::TaskStatus;
 
 pub type DomainResult<T> = Result<T, DomainError>;
@@ -49,4 +50,34 @@ pub enum DomainError {
 
     #[error("cannot move a task from {from} to {to}")]
     InvalidTaskTransition { from: TaskStatus, to: TaskStatus },
+
+    #[error("not a full Git object id: {0:?}")]
+    InvalidObjectId(String),
+
+    #[error("the task has no baseline commit, so there is nothing to compare against")]
+    NoBaseline,
+
+    #[error("invalid changed file: {0}")]
+    InvalidChangedFile(String),
+
+    #[error("agent sessions can only be added to an active task, not a {0} one")]
+    TaskNotActive(TaskStatus),
+
+    #[error("session working directory must be absolute: {0}")]
+    WorkingDirectoryNotAbsolute(String),
+
+    #[error("session working directory must not contain `..` segments: {0}")]
+    WorkingDirectoryTraversal(String),
+
+    #[error("agent session id must be at most {max} characters")]
+    ExternalSessionIdTooLong { max: usize },
+
+    #[error("cannot move an agent session from {from} to {to}")]
+    InvalidSessionTransition {
+        from: SessionStatus,
+        to: SessionStatus,
+    },
+
+    #[error("agent session {session} does not belong to task {task}")]
+    SessionNotInTask { session: Uuid, task: Uuid },
 }

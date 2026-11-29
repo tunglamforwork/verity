@@ -1,10 +1,12 @@
 use std::collections::{HashMap, HashSet};
 
-use chrono::{DateTime, SecondsFormat, Utc};
 use sqlx::{Row, SqliteConnection, SqlitePool, sqlite::SqliteRow};
 use uuid::Uuid;
-use verity_domain::{AcceptanceCriterion, CriterionStatus, Task, TaskStatus, VerificationMethod};
+use verity_domain::{
+    AcceptanceCriterion, Baseline, CriterionStatus, Task, TaskStatus, VerificationMethod,
+};
 
+use crate::codec::{fmt_ts, parse_enum, parse_opt_ts, parse_ts, parse_uuid};
 use crate::database::Database;
 use crate::error::{StorageError, StorageResult};
 
@@ -26,8 +28,9 @@ impl TaskRepository {
         let mut tx = self.pool.begin().await?;
         sqlx::query(
             "INSERT INTO tasks (id, project_id, title, description, status, \
-                                created_at, updated_at, started_at, completed_at) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                                created_at, updated_at, started_at, completed_at, \
+                                baseline_commit, baseline_dirty) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
         )
         .bind(task.id.to_string())
         .bind(task.project_id.to_string())
@@ -38,6 +41,8 @@ impl TaskRepository {
         .bind(fmt_ts(task.updated_at))
         .bind(task.started_at.map(fmt_ts))
         .bind(task.completed_at.map(fmt_ts))
+        .bind(baseline_commit(task))
+        .bind(baseline_dirty(task))
         .execute(&mut *tx)
         .await?;
         write_criteria(&mut tx, task).await?;
@@ -52,7 +57,8 @@ impl TaskRepository {
         let mut tx = self.pool.begin().await?;
         let result = sqlx::query(
             "UPDATE tasks SET title = ?2, description = ?3, status = ?4, \
-                              updated_at = ?5, started_at = ?6, completed_at = ?7 \
+                              updated_at = ?5, started_at = ?6, completed_at = ?7, \
+                              baseline_commit = ?8, baseline_dirty = ?9 \
              WHERE id = ?1",
         )
         .bind(task.id.to_string())
@@ -62,6 +68,8 @@ impl TaskRepository {
         .bind(fmt_ts(task.updated_at))
         .bind(task.started_at.map(fmt_ts))
         .bind(task.completed_at.map(fmt_ts))
+        .bind(baseline_commit(task))
+        .bind(baseline_dirty(task))
         .execute(&mut *tx)
         .await?;
         if result.rows_affected() == 0 {
@@ -88,7 +96,8 @@ impl TaskRepository {
     pub async fn get(&self, id: Uuid) -> StorageResult<Option<Task>> {
         let Some(row) = sqlx::query(
             "SELECT id, project_id, title, description, status, \
-                    created_at, updated_at, started_at, completed_at \
+                    created_at, updated_at, started_at, completed_at, \
+                    baseline_commit, baseline_dirty \
              FROM tasks WHERE id = ?1",
         )
         .bind(id.to_string())
@@ -114,7 +123,8 @@ impl TaskRepository {
     pub async fn list_by_project(&self, project_id: Uuid) -> StorageResult<Vec<Task>> {
         let task_rows = sqlx::query(
             "SELECT id, project_id, title, description, status, \
-                    created_at, updated_at, started_at, completed_at \
+                    created_at, updated_at, started_at, completed_at, \
+                    baseline_commit, baseline_dirty \
              FROM tasks WHERE project_id = ?1 ORDER BY updated_at DESC, id",
         )
         .bind(project_id.to_string())
@@ -171,28 +181,30 @@ async fn write_criteria(conn: &mut SqliteConnection, task: &Task) -> StorageResu
     Ok(())
 }
 
-fn fmt_ts(ts: DateTime<Utc>) -> String {
-    ts.to_rfc3339_opts(SecondsFormat::Micros, true)
+fn baseline_commit(task: &Task) -> Option<&str> {
+    task.baseline.as_ref().and_then(|b| b.commit.as_deref())
 }
 
-fn parse_ts(s: &str, what: &str) -> StorageResult<DateTime<Utc>> {
-    DateTime::parse_from_rfc3339(s)
-        .map(|t| t.with_timezone(&Utc))
-        .map_err(|e| StorageError::CorruptData(format!("{what} `{s}`: {e}")))
-}
-
-fn parse_uuid(s: String, what: &str) -> StorageResult<Uuid> {
-    Uuid::parse_str(&s).map_err(|e| StorageError::CorruptData(format!("{what} `{s}`: {e}")))
+/// `NULL` means "no baseline recorded", so it doubles as the presence flag.
+fn baseline_dirty(task: &Task) -> Option<bool> {
+    task.baseline.as_ref().map(|b| b.was_dirty)
 }
 
 fn task_from_row(row: &SqliteRow, criteria: Vec<AcceptanceCriterion>) -> StorageResult<Task> {
     let status: String = row.try_get("status")?;
-    let status = TaskStatus::parse(&status)
-        .ok_or_else(|| StorageError::CorruptData(format!("task status `{status}`")))?;
-    let optional_ts = |col: &str| -> StorageResult<Option<DateTime<Utc>>> {
-        row.try_get::<Option<String>, _>(col)?
-            .map(|s| parse_ts(&s, col))
-            .transpose()
+    let status = parse_enum(&status, "task status", TaskStatus::parse)?;
+    let baseline_commit: Option<String> = row.try_get("baseline_commit")?;
+    let baseline = match (
+        row.try_get::<Option<bool>, _>("baseline_dirty")?,
+        baseline_commit,
+    ) {
+        (Some(was_dirty), commit) => Some(Baseline { commit, was_dirty }),
+        (None, None) => None,
+        (None, Some(commit)) => {
+            return Err(StorageError::CorruptData(format!(
+                "baseline commit `{commit}` without a dirty flag"
+            )));
+        }
     };
 
     Ok(Task::from_parts(
@@ -204,8 +216,9 @@ fn task_from_row(row: &SqliteRow, criteria: Vec<AcceptanceCriterion>) -> Storage
         criteria,
         parse_ts(&row.try_get::<String, _>("created_at")?, "created_at")?,
         parse_ts(&row.try_get::<String, _>("updated_at")?, "updated_at")?,
-        optional_ts("started_at")?,
-        optional_ts("completed_at")?,
+        parse_opt_ts(row.try_get("started_at")?, "started_at")?,
+        parse_opt_ts(row.try_get("completed_at")?, "completed_at")?,
+        baseline,
     )?)
 }
 
@@ -278,10 +291,33 @@ mod tests {
         let f = fixture().await;
         let mut t = task(&f.project, "Add login", &["a", "b", "c"]);
         t.criteria[1].verification_method = VerificationMethod::Manual;
-        t.start().unwrap();
+        t.start(Baseline::default()).unwrap();
         f.tasks.insert(&t).await.unwrap();
 
         assert_eq!(f.tasks.get(t.id).await.unwrap(), Some(t));
+    }
+
+    #[tokio::test]
+    async fn baselines_round_trip_including_an_empty_repository() {
+        let f = fixture().await;
+        for baseline in [
+            Baseline::new(
+                Some("0123456789abcdef0123456789abcdef01234567".into()),
+                true,
+            )
+            .unwrap(),
+            Baseline::new(None, false).unwrap(),
+        ] {
+            let mut t = task(&f.project, "t", &["a"]);
+            f.tasks.insert(&t).await.unwrap();
+            assert_eq!(f.tasks.get(t.id).await.unwrap().unwrap().baseline, None);
+
+            t.start(baseline.clone()).unwrap();
+            f.tasks.save(&t).await.unwrap();
+            let loaded = f.tasks.get(t.id).await.unwrap().unwrap();
+            assert_eq!(loaded.baseline, Some(baseline));
+            assert_eq!(loaded, t);
+        }
     }
 
     #[tokio::test]
@@ -341,7 +377,7 @@ mod tests {
         let mut t = task(&f.project, "t", &["a"]);
         f.tasks.insert(&t).await.unwrap();
 
-        t.start().unwrap();
+        t.start(Baseline::default()).unwrap();
         t.criteria[0].status = CriterionStatus::Inconclusive;
         f.tasks.save(&t).await.unwrap();
         assert_eq!(f.tasks.get(t.id).await.unwrap(), Some(t.clone()));

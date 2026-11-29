@@ -1,0 +1,444 @@
+use std::path::{Path, PathBuf};
+
+use uuid::Uuid;
+use verity_domain::{
+    AgentSession, AgentType, ChangeKind, ChangeSet, ChangedFile, DomainError, Project,
+    SessionStatus, Task,
+};
+use verity_git::{FileChange, FileChangeKind, GitInspector};
+use verity_storage::{ChangeSetRepository, ProjectRepository, SessionRepository, TaskRepository};
+
+use crate::error::{ApplicationError, ApplicationResult};
+
+/// Agent sessions on a task and the change sets captured from them.
+///
+/// Every change set is measured against the task's baseline (recorded by
+/// [`crate::TaskService::start`]) and covers committed, staged, unstaged and
+/// untracked changes in the session's working directory.
+#[derive(Debug, Clone)]
+pub struct SessionService<G> {
+    sessions: SessionRepository,
+    change_sets: ChangeSetRepository,
+    tasks: TaskRepository,
+    projects: ProjectRepository,
+    git: G,
+}
+
+impl<G: GitInspector> SessionService<G> {
+    pub fn new(
+        sessions: SessionRepository,
+        change_sets: ChangeSetRepository,
+        tasks: TaskRepository,
+        projects: ProjectRepository,
+        git: G,
+    ) -> Self {
+        Self {
+            sessions,
+            change_sets,
+            tasks,
+            projects,
+            git,
+        }
+    }
+
+    /// Open a running session for an active task.
+    ///
+    /// `working_directory` may be anywhere inside the task's repository; the
+    /// work tree's top level is stored. A directory in any other repository
+    /// is rejected.
+    pub async fn start(
+        &self,
+        task_id: Uuid,
+        agent_type: AgentType,
+        working_directory: &Path,
+        external_id: Option<String>,
+    ) -> ApplicationResult<AgentSession> {
+        let task = self.task(task_id).await?;
+        let project = self.project(task.project_id).await?;
+        let root = self.root_in_project(&project, working_directory).await?;
+
+        let session = AgentSession::start(&task, agent_type, root, external_id)?;
+        self.sessions.insert(&session).await?;
+        Ok(session)
+    }
+
+    /// `Running → Completed | Failed | Interrupted`.
+    pub async fn finish(
+        &self,
+        session_id: Uuid,
+        status: SessionStatus,
+    ) -> ApplicationResult<AgentSession> {
+        let mut session = self.get(session_id).await?;
+        session.finish(status)?;
+        self.sessions.save(&session).await?;
+        Ok(session)
+    }
+
+    pub async fn get(&self, session_id: Uuid) -> ApplicationResult<AgentSession> {
+        self.sessions
+            .get(session_id)
+            .await?
+            .ok_or(ApplicationError::SessionNotFound(session_id))
+    }
+
+    /// A task's sessions, most recently started first.
+    pub async fn list(&self, task_id: Uuid) -> ApplicationResult<Vec<AgentSession>> {
+        self.task(task_id).await?;
+        Ok(self.sessions.list_by_task(task_id).await?)
+    }
+
+    /// Snapshot the session's working directory now and persist the result
+    /// as a new change set.
+    pub async fn capture_changes(&self, session_id: Uuid) -> ApplicationResult<ChangeSet> {
+        let session = self.get(session_id).await?;
+        let task = self.task(session.task_id).await?;
+        let baseline = task.baseline.as_ref().ok_or(DomainError::NoBaseline)?;
+        // The folder may have been replaced since the session started.
+        let project = self.project(task.project_id).await?;
+        let root = self
+            .root_in_project(&project, &session.working_directory)
+            .await?;
+
+        let snapshot = self.git.snapshot(&root, baseline.commit.as_deref()).await?;
+        let files = snapshot.files.into_iter().map(changed_file).collect();
+        let change_set = ChangeSet::capture(&task, &session, snapshot.tree, files)?;
+        self.change_sets.insert(&change_set).await?;
+        Ok(change_set)
+    }
+
+    /// A session's change sets, most recent first.
+    pub async fn change_sets(&self, session_id: Uuid) -> ApplicationResult<Vec<ChangeSet>> {
+        self.get(session_id).await?;
+        Ok(self.change_sets.list_by_session(session_id).await?)
+    }
+
+    /// The unified patch a change set recorded, rebuilt from its snapshot tree.
+    pub async fn diff(&self, change_set_id: Uuid) -> ApplicationResult<String> {
+        let change_set = self
+            .change_sets
+            .get(change_set_id)
+            .await?
+            .ok_or(ApplicationError::ChangeSetNotFound(change_set_id))?;
+        let session = self.get(change_set.session_id).await?;
+        Ok(self
+            .git
+            .diff(
+                &session.working_directory,
+                change_set.base_commit.as_deref(),
+                &change_set.snapshot_tree,
+            )
+            .await?)
+    }
+
+    async fn task(&self, id: Uuid) -> ApplicationResult<Task> {
+        self.tasks
+            .get(id)
+            .await?
+            .ok_or(ApplicationError::TaskNotFound(id))
+    }
+
+    async fn project(&self, id: Uuid) -> ApplicationResult<Project> {
+        self.projects
+            .get(id)
+            .await?
+            .ok_or(ApplicationError::ProjectNotFound(id))
+    }
+
+    /// The work-tree root containing `dir`, if it is the project's repository.
+    async fn root_in_project(&self, project: &Project, dir: &Path) -> ApplicationResult<PathBuf> {
+        let info = self.git.inspect(dir).await?;
+        if same_path(&info.root, &project.root_path) {
+            Ok(info.root)
+        } else {
+            Err(ApplicationError::OutsideProject(dir.to_path_buf()))
+        }
+    }
+}
+
+/// Paths compare case-insensitively on Windows, as the filesystem does.
+fn same_path(a: &Path, b: &Path) -> bool {
+    if cfg!(windows) {
+        a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
+    } else {
+        a == b
+    }
+}
+
+fn changed_file(f: FileChange) -> ChangedFile {
+    ChangedFile {
+        path: f.path,
+        old_path: f.old_path,
+        kind: match f.kind {
+            FileChangeKind::Added => ChangeKind::Added,
+            FileChangeKind::Modified => ChangeKind::Modified,
+            FileChangeKind::Deleted => ChangeKind::Deleted,
+            FileChangeKind::Renamed => ChangeKind::Renamed,
+            FileChangeKind::Copied => ChangeKind::Copied,
+            FileChangeKind::TypeChanged => ChangeKind::TypeChanged,
+        },
+        additions: f.additions,
+        deletions: f.deletions,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::process::Command;
+
+    use tempfile::TempDir;
+    use verity_domain::{CriterionDraft, TaskStatus, VerificationMethod};
+    use verity_git::{GitCli, GitError};
+    use verity_storage::Database;
+
+    use super::*;
+    use crate::{ProjectService, TaskService};
+
+    struct Fixture {
+        _db_dir: TempDir,
+        _repo_dir: TempDir,
+        root: PathBuf,
+        project: Project,
+        tasks: TaskService<GitCli>,
+        sessions: SessionService<GitCli>,
+    }
+
+    fn git(cwd: &Path, args: &[&str]) {
+        let out = Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args(["-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"])
+            .args(args)
+            .current_dir(cwd)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}: {out:?}");
+    }
+
+    fn new_repo(parent: &Path, name: &str) -> PathBuf {
+        let root = parent.join(name);
+        fs::create_dir_all(&root).unwrap();
+        git(&root, &["init", "-q", "-b", "main"]);
+        fs::write(root.join("a.txt"), "one\n").unwrap();
+        git(&root, &["add", "--all"]);
+        git(&root, &["commit", "-q", "-m", "base"]);
+        root
+    }
+
+    async fn fixture() -> Fixture {
+        let db_dir = tempfile::tempdir().unwrap();
+        let db = Database::open(&db_dir.path().join("app.db")).await.unwrap();
+        let repo_dir = tempfile::tempdir().unwrap();
+        let root = new_repo(repo_dir.path(), "my repo ü");
+
+        let projects = ProjectRepository::new(&db);
+        let project = ProjectService::new(projects.clone(), GitCli::new())
+            .register(&root, None)
+            .await
+            .unwrap();
+        Fixture {
+            tasks: TaskService::new(TaskRepository::new(&db), projects.clone(), GitCli::new()),
+            sessions: SessionService::new(
+                SessionRepository::new(&db),
+                ChangeSetRepository::new(&db),
+                TaskRepository::new(&db),
+                projects,
+                GitCli::new(),
+            ),
+            _db_dir: db_dir,
+            _repo_dir: repo_dir,
+            root,
+            project,
+        }
+    }
+
+    async fn active_task(f: &Fixture) -> Task {
+        let task = f
+            .tasks
+            .create(
+                f.project.id,
+                "t".into(),
+                "".into(),
+                vec![CriterionDraft::new("a", VerificationMethod::Automated)],
+            )
+            .await
+            .unwrap();
+        f.tasks.start(task.id).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn capture_records_changes_since_the_task_started() {
+        let f = fixture().await;
+        // Committed before the task starts: part of the baseline, not a change.
+        fs::write(f.root.join("before.txt"), "x\n").unwrap();
+        git(&f.root, &["add", "--all"]);
+        git(&f.root, &["commit", "-q", "-m", "before"]);
+        let task = active_task(&f).await;
+        let session = f
+            .sessions
+            .start(task.id, AgentType::ClaudeCode, &f.root.join("."), None)
+            .await
+            .unwrap();
+
+        // The agent commits one change and leaves another uncommitted.
+        fs::write(f.root.join("committed.txt"), "c\n").unwrap();
+        git(&f.root, &["add", "--all"]);
+        git(&f.root, &["commit", "-q", "-m", "agent"]);
+        fs::write(f.root.join("a.txt"), "one\ntwo\n").unwrap();
+        fs::write(f.root.join("untracked.txt"), "u\n").unwrap();
+
+        let cs = f.sessions.capture_changes(session.id).await.unwrap();
+
+        assert_eq!(cs.base_commit, task.baseline.unwrap().commit);
+        let paths: Vec<_> = cs.files.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(paths, ["a.txt", "committed.txt", "untracked.txt"]);
+        assert_eq!(
+            f.sessions.change_sets(session.id).await.unwrap(),
+            vec![cs.clone()]
+        );
+
+        let patch = f.sessions.diff(cs.id).await.unwrap();
+        assert!(patch.contains("+two"), "{patch}");
+    }
+
+    #[tokio::test]
+    async fn each_capture_is_a_new_immutable_change_set() {
+        let f = fixture().await;
+        let task = active_task(&f).await;
+        let session = f
+            .sessions
+            .start(task.id, AgentType::Other, &f.root, None)
+            .await
+            .unwrap();
+
+        let first = f.sessions.capture_changes(session.id).await.unwrap();
+        fs::write(f.root.join("later.txt"), "l\n").unwrap();
+        let second = f.sessions.capture_changes(session.id).await.unwrap();
+
+        assert!(first.files.is_empty());
+        assert_eq!(second.files.len(), 1);
+        let listed = f.sessions.change_sets(session.id).await.unwrap();
+        assert_eq!(listed.len(), 2);
+        assert!(listed.contains(&first) && listed.contains(&second));
+    }
+
+    #[tokio::test]
+    async fn session_in_a_subfolder_stores_the_repository_root() {
+        let f = fixture().await;
+        let task = active_task(&f).await;
+        let sub = f.root.join("src");
+        fs::create_dir(&sub).unwrap();
+
+        let session = f
+            .sessions
+            .start(task.id, AgentType::OpenCode, &sub, None)
+            .await
+            .unwrap();
+
+        assert!(same_path(&session.working_directory, &f.project.root_path));
+        assert_eq!(f.sessions.list(task.id).await.unwrap(), vec![session]);
+    }
+
+    #[tokio::test]
+    async fn working_directory_in_another_repository_is_rejected() {
+        let f = fixture().await;
+        let task = active_task(&f).await;
+        let other_dir = tempfile::tempdir().unwrap();
+        let other = new_repo(other_dir.path(), "other");
+
+        let err = f
+            .sessions
+            .start(task.id, AgentType::Other, &other, None)
+            .await
+            .unwrap_err();
+
+        assert!(matches!(err, ApplicationError::OutsideProject(_)), "{err}");
+        assert!(f.sessions.list(task.id).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn sessions_need_an_active_task() {
+        let f = fixture().await;
+        let draft = f
+            .tasks
+            .create(f.project.id, "t".into(), "".into(), vec![])
+            .await
+            .unwrap();
+        assert!(matches!(
+            f.sessions
+                .start(draft.id, AgentType::Other, &f.root, None)
+                .await
+                .unwrap_err(),
+            ApplicationError::Domain(DomainError::TaskNotActive(TaskStatus::Draft))
+        ));
+        assert!(matches!(
+            f.sessions
+                .start(Uuid::new_v4(), AgentType::Other, &f.root, None)
+                .await
+                .unwrap_err(),
+            ApplicationError::TaskNotFound(_)
+        ));
+    }
+
+    #[tokio::test]
+    async fn finish_is_persisted_and_one_way() {
+        let f = fixture().await;
+        let task = active_task(&f).await;
+        let session = f
+            .sessions
+            .start(task.id, AgentType::Other, &f.root, None)
+            .await
+            .unwrap();
+
+        let done = f
+            .sessions
+            .finish(session.id, SessionStatus::Completed)
+            .await
+            .unwrap();
+        assert_eq!(f.sessions.get(session.id).await.unwrap(), done);
+        assert!(matches!(
+            f.sessions
+                .finish(session.id, SessionStatus::Failed)
+                .await
+                .unwrap_err(),
+            ApplicationError::Domain(DomainError::InvalidSessionTransition { .. })
+        ));
+        // A finished session can still be captured: the final diff.
+        f.sessions.capture_changes(session.id).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn capture_fails_cleanly_when_the_folder_is_gone() {
+        let f = fixture().await;
+        let task = active_task(&f).await;
+        let session = f
+            .sessions
+            .start(task.id, AgentType::Other, &f.root, None)
+            .await
+            .unwrap();
+        fs::remove_dir_all(&f.root).unwrap();
+
+        assert!(matches!(
+            f.sessions.capture_changes(session.id).await.unwrap_err(),
+            ApplicationError::Git(GitError::PathNotFound(_))
+        ));
+        assert!(f.sessions.change_sets(session.id).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn unknown_ids_are_not_found() {
+        let f = fixture().await;
+        let id = Uuid::new_v4();
+        assert!(matches!(
+            f.sessions.capture_changes(id).await.unwrap_err(),
+            ApplicationError::SessionNotFound(_)
+        ));
+        assert!(matches!(
+            f.sessions.diff(id).await.unwrap_err(),
+            ApplicationError::ChangeSetNotFound(_)
+        ));
+        assert!(matches!(
+            f.sessions.list(id).await.unwrap_err(),
+            ApplicationError::TaskNotFound(_)
+        ));
+    }
+}

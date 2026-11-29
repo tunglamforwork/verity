@@ -7,6 +7,7 @@ import errorFixture from "../../contract/error.json";
 import projectFixture from "../../contract/project.json";
 import taskFixture from "../../contract/task.json";
 import type {
+  BaselineDto,
   CreateProjectRequest,
   CreateTaskRequest,
   CriterionDto,
@@ -35,6 +36,7 @@ export type KeyChecks = [
   Assert<Equal<keyof typeof projectFixture.createRequest, keyof CreateProjectRequest>>,
   Assert<Equal<keyof typeof taskFixture.task, keyof TaskDto>>,
   Assert<Equal<keyof (typeof taskFixture.task.criteria)[number], keyof CriterionDto>>,
+  Assert<Equal<keyof NonNullable<typeof taskFixture.task.baseline>, keyof BaselineDto>>,
   Assert<Equal<keyof typeof taskFixture.createRequest, keyof CreateTaskRequest>>,
   Assert<Equal<keyof typeof taskFixture.updateRequest, keyof UpdateTaskRequest>>,
   Assert<Equal<keyof typeof errorFixture.withDetails, keyof ErrorDto>>,

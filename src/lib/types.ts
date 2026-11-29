@@ -63,6 +63,17 @@ export interface CriterionDto {
   status: CriterionStatus;
 }
 
+/** The repository state a task's changes are measured against. */
+export interface BaselineDto {
+  /** HEAD when the task started; `null` if the repository had no commits. */
+  commit: string | null;
+  /**
+   * The work tree already had uncommitted changes when the task started, so
+   * change sets may include work that predates the agent. Say so in the UI.
+   */
+  wasDirty: boolean;
+}
+
 export interface TaskDto {
   id: string;
   projectId: string;
@@ -75,6 +86,8 @@ export interface TaskDto {
   updatedAt: string;
   startedAt: string | null;
   completedAt: string | null;
+  /** Recorded when the task starts; `null` for drafts and for tasks started before baselines existed. */
+  baseline: BaselineDto | null;
 }
 
 /** `id` is omitted for a new criterion and names an existing one when editing. */
@@ -111,6 +124,7 @@ export interface ErrorDto {
 
 /** Codes the backend promises (see `From<ApplicationError> for IpcError`). Never rename one. */
 export const ERROR_CODES = [
+  "change_set_not_found",
   "duplicate_project",
   "git_error",
   "git_not_installed",
@@ -120,6 +134,7 @@ export const ERROR_CODES = [
   "not_a_repository",
   "path_not_found",
   "project_not_found",
+  "session_not_found",
   "storage_error",
   "task_not_found",
 ] as const;
