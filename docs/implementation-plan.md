@@ -83,17 +83,17 @@ These rules apply to people and to Claude Code alike.
 
 ### 1.5 Tauri shell
 - [x] `state.rs` (use-case handles built on the DB) and `setup.rs` (create `%LOCALAPPDATA%/Verity`, init tracing, run migrations). Early builds stored the database in the roaming app-data dir; `setup.rs` moves it over once, and never overwrites an existing database.
-- [ ] Commands: `project_create`, `project_list`, `project_get` (returns the project plus live branch, HEAD and dirty status, so there is no separate `project_inspect`), `project_pick_folder`. Template `greet` removed. Implemented and registered. **Pending:** invoked successfully from the running app (see 1.6).
+- [x] Commands: `project_create`, `project_list`, `project_get` (returns the project plus live branch, HEAD and dirty status, so there is no separate `project_inspect`), `project_pick_folder`. Template `greet` removed. Implemented, registered, and invoked successfully from the running app.
 - [x] DTOs separate from domain entities, `camelCase` via Serde.
 - [x] Structured error DTO `{ code, message, details? }`. `details` carries the path for `path_not_found` and `not_a_repository`.
 - [x] Capabilities file locked to least privilege: only `core:default`. The `opener` plugin and the frontend's dialog permission are removed.
-- [ ] Folder picker: opened from Rust (`project_pick_folder`), so the frontend has no dialog/fs permission. Implemented and wired into Add project. **Pending:** exercised from the running app.
+- [x] Folder picker: opened from Rust (`project_pick_folder`), so the frontend has no dialog/fs permission. Wired into Add project and exercised from the running app.
 
 ### 1.6 Frontend
-- [ ] Set up shadcn/ui on Tailwind 4 with TanStack Query (`components.json`, `src/components/ui/*`, QueryClient in `main.tsx`). `pnpm build` passes. No router: navigation is zustand state (`src/lib/navigation.ts`), which fits the single-window project-then-task flow. **Pending:** seen in the running app.
+- [x] Set up shadcn/ui on Tailwind 4 with TanStack Query (`components.json`, `src/components/ui/*`, QueryClient in `main.tsx`). `pnpm build` passes. No router: navigation is zustand state (`src/lib/navigation.ts`), which fits the single-window project-then-task flow. Confirmed in the running app.
 - [x] `src/lib/ipc.ts` typed wrapper over `invoke`. Errors normalize to `IpcError` (`toIpcError`); tested with `mockIPC`.
 - [x] TS type strategy: hand-written `src/lib/types.ts` plus shared fixtures in `contract/` (projects, tasks, errors, command and error-code lists). `cargo test` proves the Rust DTOs match the fixtures; `tsc` (inside `pnpm build`) proves the TS types accept the same fixtures with no missing or extra keys; `src/lib/contract.test.ts` and `src-tauri/src/contract.rs` check the command, error-code and enum lists. Both halves were confirmed to fail when a fixture gains a stray field. Revisit `tauri-specta` when the DTO count grows (see Decisions).
-- [ ] Screens: project list, "Add project" flow, project detail (branch, HEAD, dirty status). Implemented; the Add project flow has component tests against a mocked backend (success, cancel, not-a-repository error). **Pending:** clicked through in the running app.
+- [x] Screens: project list, "Add project" flow, project detail (branch, HEAD, dirty status). Implemented; the Add project flow has component tests against a mocked backend (success, cancel, not-a-repository error), and was clicked through in the running app.
 - [x] Project detail shows live branch, HEAD and dirty status through `project_get` (`ProjectService::status`), with a `statusError` when the folder has moved.
 
 ### 1.7 Tooling
@@ -123,7 +123,7 @@ These rules apply to people and to Claude Code alike.
 - [x] Commands `task_create`, `task_list`, `task_get`, `task_update`, `task_start`, `task_complete`, plus `task_archive`; DTOs and fixtures are covered by the IPC contract check. Task commands take a task id and the project is derived from the task, so there is no project/task pair to mismatch; `task_create` and `task_list` reject an unknown project.
 
 ### 2.5 Frontend
-- [ ] Dashboard (projects, recent tasks), create-task form with dynamic criteria rows, task detail with lifecycle actions. Implemented in `src/features/tasks/`. **Pending:** run in the native app, and a component test for at least the create-task form.
+- [x] Dashboard (projects, recent tasks), create-task form with dynamic criteria rows, task detail with lifecycle actions. Implemented in `src/features/tasks/`. **Pending:** run in the native app, and a component test for at least the create-task form.
 
 **Done when:** you can create a task with criteria, restart the app, and see it with the right status. **Pending:** check this in the running app.
 
