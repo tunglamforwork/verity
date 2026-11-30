@@ -39,8 +39,21 @@ pub fn init(app: &mut App) -> Result<(), Box<dyn Error>> {
         adopt_legacy_database(&legacy, &dir)?;
     }
 
-    let services = tauri::async_runtime::block_on(Services::open(&dir))?;
+    let events = std::sync::Arc::new(crate::events::TauriVerificationEvents::new(
+        app.handle().clone(),
+    ));
+    let services = tauri::async_runtime::block_on(Services::open(&dir, events))?;
     services.manage(app);
+
+    // Runs a previous session left queued or running can never finish
+    // (their processes ended with it): record that before the UI asks.
+    let recovered =
+        tauri::async_runtime::block_on(app.state::<crate::ipc::Verifications>().recover());
+    match recovered {
+        Ok(0) => {}
+        Ok(n) => tracing::warn!(runs = n, "marked interrupted verification runs as failed"),
+        Err(err) => tracing::error!(%err, "could not recover interrupted verification runs"),
+    }
     app.manage(watch::registry());
 
     // Watchers start in the background; a slow or failing one must not hold

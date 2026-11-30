@@ -8,8 +8,37 @@ import eventsFixture from "../../contract/events.json";
 import projectFixture from "../../contract/project.json";
 import sessionFixture from "../../contract/session.json";
 import taskFixture from "../../contract/task.json";
+import verificationFixture from "../../contract/verification.json";
 import worktreeFixture from "../../contract/worktree.json";
 import type {
+  ApproveProfileRequest,
+  CheckCommandDto,
+  CheckCompletedEvent,
+  CheckDto,
+  CheckKind,
+  CheckOutputDto,
+  CheckStartedEvent,
+  CheckStatus,
+  CommandApproval,
+  CommandInput,
+  CommandKind,
+  CreateProfileRequest,
+  IsolationMode,
+  LogChunkDto,
+  OutputStream,
+  ProfileCommandDto,
+  ProfileDto,
+  RunDto,
+  RunStatus,
+  StartVerificationRequest,
+  StartVerificationResponse,
+  SuggestionDto,
+  UpdateProfileRequest,
+  VerificationCompletedEvent,
+  VerificationFailedEvent,
+  VerificationLogEvent,
+  VerificationProgressEvent,
+  VerificationStartedEvent,
   AgentType,
   AttributionConfidence,
   BaselineDto,
@@ -178,4 +207,110 @@ export const accepted: {
   stop: { ...sessionFixture.stopRequest, status: "failed" },
   removeWorktree: worktreeFixture.removeRequest,
   removeWorktreeWithoutForce: worktreeFixture.removeRequestWithoutForce,
+};
+
+// --- Verification -----------------------------------------------------------
+
+const vfx = verificationFixture;
+const commandInput = (c: {
+  id?: string;
+  name: string;
+  kind: string;
+  program: string;
+  args: string[];
+  workingDir: string | null;
+  timeoutSecs: number;
+}): CommandInput => ({ ...c, kind: c.kind as CommandKind });
+type RawCheck = (typeof vfx.run.checks)[number];
+const check = (c: RawCheck): CheckDto => ({
+  ...c,
+  kind: c.kind as CheckKind,
+  status: c.status as CheckStatus,
+  output: c.output,
+  command: c.command,
+});
+
+export type VerificationKeyChecks = [
+  Assert<Equal<keyof typeof vfx.profile, keyof ProfileDto>>,
+  Assert<Equal<keyof (typeof vfx.profile.commands)[number], keyof ProfileCommandDto>>,
+  Assert<Equal<keyof typeof vfx.createRequest, keyof CreateProfileRequest>>,
+  Assert<Equal<keyof typeof vfx.updateRequest, keyof UpdateProfileRequest>>,
+  // The first command of an update carries every key, including the optional id.
+  Assert<Equal<keyof (typeof vfx.updateRequest.commands)[0], keyof CommandInput>>,
+  Assert<Equal<keyof typeof vfx.approveRequest, keyof ApproveProfileRequest>>,
+  Assert<Equal<keyof (typeof vfx.approveRequest.approvals)[number], keyof CommandApproval>>,
+  Assert<Equal<keyof typeof vfx.suggestion, keyof SuggestionDto>>,
+  Assert<Equal<keyof typeof vfx.startRequest, keyof StartVerificationRequest>>,
+  Assert<Equal<keyof typeof vfx.startResponse, keyof StartVerificationResponse>>,
+  Assert<Equal<keyof typeof vfx.run, keyof RunDto>>,
+  Assert<Equal<keyof RawCheck, keyof CheckDto>>,
+  Assert<Equal<keyof NonNullable<(typeof vfx.run.checks)[1]["command"]>, keyof CheckCommandDto>>,
+  Assert<Equal<keyof NonNullable<(typeof vfx.run.checks)[0]["output"]>, keyof CheckOutputDto>>,
+  Assert<Equal<keyof typeof eventsFixture.verificationStarted, keyof VerificationStartedEvent>>,
+  Assert<Equal<keyof typeof eventsFixture.verificationProgress, keyof VerificationProgressEvent>>,
+  Assert<Equal<keyof typeof eventsFixture.checkStarted, keyof CheckStartedEvent>>,
+  Assert<Equal<keyof typeof eventsFixture.checkCompleted, keyof CheckCompletedEvent>>,
+  Assert<Equal<keyof typeof eventsFixture.verificationLog, keyof VerificationLogEvent>>,
+  Assert<Equal<keyof (typeof eventsFixture.verificationLog.chunks)[number], keyof LogChunkDto>>,
+  Assert<Equal<keyof typeof eventsFixture.verificationCompleted, keyof VerificationCompletedEvent>>,
+  Assert<Equal<keyof typeof eventsFixture.verificationFailed, keyof VerificationFailedEvent>>,
+];
+
+export const acceptedVerification: {
+  profile: ProfileDto;
+  createProfile: CreateProfileRequest;
+  updateProfile: UpdateProfileRequest;
+  approve: ApproveProfileRequest;
+  suggestion: SuggestionDto;
+  start: StartVerificationRequest;
+  startWithoutProfile: StartVerificationRequest;
+  startResponse: StartVerificationResponse;
+  run: RunDto;
+  started: VerificationStartedEvent;
+  progress: VerificationProgressEvent;
+  checkStarted: CheckStartedEvent;
+  checkCompleted: CheckCompletedEvent;
+  log: VerificationLogEvent;
+  completed: VerificationCompletedEvent;
+  failed: VerificationFailedEvent;
+} = {
+  profile: {
+    ...vfx.profile,
+    commands: vfx.profile.commands.map((c) => ({ ...c, kind: c.kind as CommandKind })),
+  },
+  createProfile: { ...vfx.createRequest, commands: vfx.createRequest.commands.map(commandInput) },
+  updateProfile: { ...vfx.updateRequest, commands: vfx.updateRequest.commands.map(commandInput) },
+  approve: vfx.approveRequest,
+  suggestion: { ...vfx.suggestion, commands: vfx.suggestion.commands.map(commandInput) },
+  start: { ...vfx.startRequest, isolationMode: vfx.startRequest.isolationMode as IsolationMode },
+  startWithoutProfile: {
+    ...vfx.startRequestWithoutProfile,
+    isolationMode: vfx.startRequestWithoutProfile.isolationMode as IsolationMode,
+  },
+  startResponse: { ...vfx.startResponse, status: vfx.startResponse.status as RunStatus },
+  run: {
+    ...vfx.run,
+    isolationMode: vfx.run.isolationMode as IsolationMode,
+    status: vfx.run.status as RunStatus,
+    checks: vfx.run.checks.map(check),
+  },
+  started: eventsFixture.verificationStarted,
+  progress: eventsFixture.verificationProgress,
+  checkStarted: eventsFixture.checkStarted,
+  checkCompleted: {
+    ...eventsFixture.checkCompleted,
+    status: eventsFixture.checkCompleted.status as CheckStatus,
+  },
+  log: {
+    ...eventsFixture.verificationLog,
+    chunks: eventsFixture.verificationLog.chunks.map((c) => ({
+      ...c,
+      stream: c.stream as OutputStream,
+    })),
+  },
+  completed: {
+    ...eventsFixture.verificationCompleted,
+    status: eventsFixture.verificationCompleted.status as RunStatus,
+  },
+  failed: eventsFixture.verificationFailed,
 };

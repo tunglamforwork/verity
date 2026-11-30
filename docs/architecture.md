@@ -463,9 +463,17 @@ change_set_capture
 change_set_list
 change_set_diff
 
+profile_list
+profile_create
+profile_update
+profile_delete
+profile_approve
+profile_suggest
+
 verification_start
 verification_cancel
 verification_get
+verification_list
 verification_get_report
 
 evidence_get
@@ -513,17 +521,23 @@ interface StartVerificationResponse {
 A verification-start command should validate and queue the run, then
 return immediately. The verification work runs in the background.
 
+Live output is batched: at most one `verification:log` event per
+100 ms (sooner only when 64 KiB is waiting), and each check streams at
+most 2 MiB live before a marker says the rest appears with its saved
+output. A UI that reloads mid-run reads the run with `verification_get`
+and follows the events from there.
+
 ### Events
 
   Event                            Payload
   -------------------------------- -------------------------------------
   `verification:started`           Run ID and task ID
   `verification:progress`          Run ID, step, completed/total
-  `verification:check_started`     Check ID and check name
-  `verification:check_completed`   Check ID and result
-  `verification:log`               Run ID and output chunk
-  `verification:completed`         Run ID and final verdict
-  `verification:failed`            Run ID and structured error
+  `verification:check_started`     Run ID, check ID and check name
+  `verification:check_completed`   Run ID, check ID, name, status, exit code, message
+  `verification:log`               Run ID and a batch of output chunks (check ID, stream, text)
+  `verification:completed`         Run ID, task ID, final status and counts per check result
+  `verification:failed`            Run ID, task ID and the reason
   `agent:session_updated`          Session ID, task ID and status
   `project:changes_detected`       Project ID, watched root, changed paths (capped), total, truncated flag
 

@@ -28,6 +28,8 @@ verity-git.workspace = true
 verity-storage.workspace = true
 verity-filesystem.workspace = true
 verity-agents.workspace = true
+verity-verification.workspace = true
+verity-process-runner.workspace = true
 
 serde.workspace = true
 serde_json.workspace = true

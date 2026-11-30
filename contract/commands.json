@@ -19,5 +19,15 @@
   "agent_session_list",
   "change_set_capture",
   "change_set_list",
-  "change_set_diff"
+  "change_set_diff",
+  "profile_list",
+  "profile_create",
+  "profile_update",
+  "profile_delete",
+  "profile_approve",
+  "profile_suggest",
+  "verification_start",
+  "verification_cancel",
+  "verification_get",
+  "verification_list"
 ]

@@ -1,9 +1,22 @@
 {
-  "names": ["project:changes_detected", "agent:session_updated"],
+  "names": [
+    "project:changes_detected",
+    "agent:session_updated",
+    "verification:started",
+    "verification:progress",
+    "verification:check_started",
+    "verification:check_completed",
+    "verification:log",
+    "verification:completed",
+    "verification:failed"
+  ],
   "changesDetected": {
     "projectId": "0b6f3a0e-5a41-4f0e-9d58-6a3f6f1f2a10",
     "root": "C:\\repos\\verity",
-    "paths": ["src/main.rs", "src/naïve file.rs"],
+    "paths": [
+      "src/main.rs",
+      "src/naïve file.rs"
+    ],
     "totalChanged": 3,
     "truncated": true
   },
@@ -11,5 +24,58 @@
     "sessionId": "5e551017-0000-4000-8000-000000000001",
     "taskId": "7d0f9a52-1a64-4c7e-8d0f-2f6a3b9c4e01",
     "status": "completed"
+  },
+  "verificationStarted": {
+    "verificationRunId": "a11e0000-0000-4000-8000-000000000001",
+    "taskId": "7d0f9a52-1a64-4c7e-8d0f-2f6a3b9c4e01"
+  },
+  "verificationProgress": {
+    "verificationRunId": "a11e0000-0000-4000-8000-000000000001",
+    "currentStep": "pnpm test",
+    "completedSteps": 3,
+    "totalSteps": 5
+  },
+  "checkStarted": {
+    "verificationRunId": "a11e0000-0000-4000-8000-000000000001",
+    "checkId": "c4ec0000-0000-4000-8000-000000000002",
+    "name": "pnpm test"
+  },
+  "checkCompleted": {
+    "verificationRunId": "a11e0000-0000-4000-8000-000000000001",
+    "checkId": "c4ec0000-0000-4000-8000-000000000002",
+    "name": "pnpm test",
+    "status": "failed",
+    "exitCode": 1,
+    "message": "exited with code 1"
+  },
+  "verificationLog": {
+    "verificationRunId": "a11e0000-0000-4000-8000-000000000001",
+    "chunks": [
+      {
+        "checkId": "c4ec0000-0000-4000-8000-000000000002",
+        "stream": "stdout",
+        "text": "✓ login works\n"
+      },
+      {
+        "checkId": "c4ec0000-0000-4000-8000-000000000002",
+        "stream": "stderr",
+        "text": "warning: deprecated\n"
+      }
+    ]
+  },
+  "verificationCompleted": {
+    "verificationRunId": "a11e0000-0000-4000-8000-000000000001",
+    "taskId": "7d0f9a52-1a64-4c7e-8d0f-2f6a3b9c4e01",
+    "status": "cancelled",
+    "passed": 2,
+    "failed": 1,
+    "timedOut": 0,
+    "skipped": 1,
+    "cancelled": 1
+  },
+  "verificationFailed": {
+    "verificationRunId": "a11e0000-0000-4000-8000-000000000001",
+    "taskId": "7d0f9a52-1a64-4c7e-8d0f-2f6a3b9c4e01",
+    "error": "the checkout C:\\repos\\gone no longer exists"
   }
 }

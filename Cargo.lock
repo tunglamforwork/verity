@@ -4762,7 +4762,9 @@ dependencies = [
  "verity-domain",
  "verity-filesystem",
  "verity-git",
+ "verity-process-runner",
  "verity-storage",
+ "verity-verification",
 ]
 
 [[package]]
