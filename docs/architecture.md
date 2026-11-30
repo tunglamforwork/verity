@@ -396,7 +396,7 @@ pub enum VerificationMethod {
                                       Inconclusive
 
   Verification check                  Queued, Running, Passed, Failed,
-                                      Skipped, TimedOut
+                                      Skipped, TimedOut, Cancelled
 
   Verification run                    Queued, Running, Completed, Failed,
                                       Cancelled
@@ -695,6 +695,30 @@ interface VerificationProfile {
 
 Commands must be configured or approved by the developer. Do not
 silently execute arbitrary scripts discovered in a repository.
+
+-   **Profiles** belong to a project. Each command has a name, a kind
+    (typecheck, lint, test, build, custom), a program, an argument array,
+    an optional working directory relative to the checkout, and a
+    timeout.
+-   **Approval.** A command runs only while it is approved as it stands:
+    approval stores the SHA-256 of its program, working directory and
+    arguments, and the UI approves by sending back the hash it showed next
+    to the exact program and arguments. Any change to those needs a new
+    approval; a run of a profile with an unapproved command is refused
+    before anything starts.
+-   **Detection** reads the top-level `package.json` and `Cargo.toml` and
+    *suggests* commands. Suggestions are unsaved and unapproved.
+-   **Plan.** A run has the built-in Git checks first (**Git diff**, kept
+    as the check's output, and **Changed files**, which fails when nothing
+    differs from the task baseline), then the profile's commands ordered
+    by kind. Each check keeps its own copy of the command it ran.
+    Working directories and relative programs are resolved through links
+    and junctions and must stay inside the checkout.
+-   **Execution.** One run executes at a time; a task has at most one
+    queued or running run. Checks run in order and a failing check does
+    not stop the run. Each check is saved when it starts and when it
+    ends, so a run in progress can always be read back. A run left queued
+    or running by a previous session is marked failed at startup.
 
 ### Criterion evaluation example
 

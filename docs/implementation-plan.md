@@ -176,18 +176,18 @@ These rules apply to people and to Claude Code alike.
 - [x] Tests: timeout kills grandchildren, cancel mid-output, huge output, non-UTF-8 output, `.cmd`/`.bat` shims (`pnpm`, `npm`) resolve correctly on Windows. `crates/process_runner/tests/run.rs`, driving a helper binary (`verity-test-child`); the job and batch-argument tests were confirmed to fail with their control removed. The real `npm`/`pnpm` shims run when installed and are skipped (with a message) otherwise.
 
 ### 4.2 Verification profiles and approval
-- [ ] Domain: `VerificationProfile`, command (name, program, args, working dir, timeout).
-- [ ] Migration `0006`: profiles, `verification_runs`, `verification_checks`.
-- [ ] Approval model: a command must be explicitly approved by the user before first run. Store the approved command hash. Any change re-triggers approval.
-- [ ] Never auto-run scripts discovered in a repo. Detection may *suggest* a profile (for example from `package.json` or `Cargo.toml`), and the user must approve it.
-- [ ] Commands validated to stay inside the project or approved worktree; canonicalize and reject traversal.
+- [x] Domain: `VerificationProfile`, command (name, program, args, working dir, timeout). `ProfileCommand` also has a `CheckKind` (typecheck, lint, test, build, custom; `git_diff` and `changed_files` are built in and cannot be profile commands). Validation: names, at most 32 commands and 100 arguments, no control characters or line breaks, a working directory relative to the checkout without `..`, a relative program path without `..`, a timeout of 1 s to 6 h. Every new `DomainError` variant has a test.
+- [x] Migration `0006`: profiles, `verification_runs`, `verification_checks`. Also `profile_commands` (arguments as a JSON array). A check row keeps its own copy of the command it ran (program, arguments, absolute working directory, timeout, hash), so history stays true after the profile changes; a run keeps the profile's name. `ProfileRepository` with tests (round trip, ids kept on edit, names unique per project ignoring case, corrupt rows reported).
+- [x] Approval model: a command must be explicitly approved by the user before first run. Store the approved command hash. Any change re-triggers approval. The hash is SHA-256 over the length-prefixed program, working directory and arguments (not the name or timeout). `ProfileService::approve` takes, per command, the hash the user was shown with the exact program and arguments, and refuses all of them (`approval_outdated`) if any changed since. An edit keeps an approval only when the hash is unchanged. `build_plan` refuses a profile with any command not approved as it stands now (`approval_required`, listing the commands), so nothing unapproved is ever started; the test was confirmed to fail with the check removed.
+- [x] Never auto-run scripts discovered in a repo. Detection may *suggest* a profile (for example from `package.json` or `Cargo.toml`), and the user must approve it. `verity_verification::suggest` reads only the top-level `package.json` (scripts `typecheck`/`type-check`/`tsc`, `lint`, `test`, `build`, run with the declared or lockfile-detected package manager) and `Cargo.toml` (`cargo check`, `clippy -D warnings`, `test`); `ProfileService::suggest` returns it unsaved and unapproved.
+- [x] Commands validated to stay inside the project or approved worktree; canonicalize and reject traversal. `verity_verification::resolve_working_dir` and `check_program` canonicalize the checkout and the target and refuse anything that resolves outside it (tested with a directory junction); `cmd.exe` cannot use `\\?\` paths, so the plain path is what runs. `build_plan` applies both to every command when a run is queued.
 
 ### 4.3 Engine
-- [ ] Plan builder: ordered checks (git diff, changed files, typecheck, lint, tests, build, custom).
-- [ ] Scheduler runs checks; status machine Queued → Running → Passed / Failed / Skipped / TimedOut.
-- [ ] Isolation modes: `worktree` (default) and `current_directory`. Label the current-directory mode as able to interfere with active work. Do not describe worktrees as a sandbox.
-- [ ] `verification_start` validates, queues and returns immediately. The work runs in a background task.
-- [ ] Persist run and check results as they complete, not only at the end.
+- [x] Plan builder: ordered checks (git diff, changed files, typecheck, lint, tests, build, custom). `verity_verification::build_plan`: the two built-in Git checks, then profile commands sorted by kind (stable within a kind). No profile means only the Git checks. Each check keeps a copy of the exact command, its absolute working directory and the approved hash.
+- [x] Scheduler runs checks; status machine Queued → Running → Passed / Failed / Skipped / TimedOut. Plus `Cancelled` for a check stopped mid-run (the architecture's status model now lists it). Runs: Queued → Running → Completed / Failed / Cancelled, and a queued run can be cancelled or fail. `verity_verification::execute` runs checks one after another; a failing check does not stop the run. Built-in checks snapshot the checkout against the task baseline once: **Git diff** passes when the diff can be read and keeps the patch (first 1 MiB) as its output; **Changed files** lists the files and fails when nothing differs from the baseline. Runs execute one at a time across the app (the rest wait `Queued`), and a task has at most one queued or running run.
+- [ ] Isolation modes: `worktree` (default) and `current_directory`. Label the current-directory mode as able to interfere with active work. Do not describe worktrees as a sandbox. `IsolationMode` in the domain; `worktree` runs in the task's worktree (`worktree_not_found` without one), `current_directory` in the project root. **Pending:** the label in the verification screen (4.5).
+- [ ] `verification_start` validates, queues and returns immediately. The work runs in a background task. `VerificationService::start` checks the task (active or completed), that the profile belongs to the task's project, elevation, approvals and paths, inserts the queued run, and spawns the work. **Pending:** the `verification_start` command (4.4).
+- [x] Persist run and check results as they complete, not only at the end. `RunRepository` writes the run and its checks when queued, each check as it starts and as it finishes (status, exit code, message, retained stdout and stderr with byte counts and a truncation flag), and the run when it starts and ends. `VerificationService::recover` marks runs a previous session left queued or running as failed (their running check as cancelled); see 6.1.
 
 ### 4.4 Events and commands
 - [ ] Commands: `verification_start`, `verification_cancel`, `verification_get`.
@@ -236,7 +236,7 @@ These rules apply to people and to Claude Code alike.
 ## Phase 6 — Hardening
 
 ### 6.1 Reliability
-- [ ] Recover interrupted runs on startup: mark orphaned Running runs/checks as Interrupted/Failed, kill leftover child processes.
+- [ ] Recover interrupted runs on startup: mark orphaned Running runs/checks as Interrupted/Failed, kill leftover child processes. `VerificationService::recover` (tested) marks such runs failed and their running check cancelled; child processes die with Verity through their `KILL_ON_JOB_CLOSE` job (4.1). **Pending:** call it at startup (4.4) and confirm in the app by closing Verity mid-run.
 - [ ] Large repo and large log handling (watcher limits, diff size caps, streamed hashing).
 
 ### 6.2 Windows edge cases

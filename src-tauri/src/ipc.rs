@@ -66,6 +66,18 @@ impl From<ApplicationError> for IpcError {
             ApplicationError::SessionNotFound(_)
             | ApplicationError::Storage(StorageError::SessionNotFound(_)) => "session_not_found",
             ApplicationError::ChangeSetNotFound(_) => "change_set_not_found",
+            ApplicationError::ProfileNotFound(_)
+            | ApplicationError::Storage(StorageError::ProfileNotFound(_)) => "profile_not_found",
+            ApplicationError::Storage(StorageError::DuplicateProfile(_)) => "duplicate_profile",
+            ApplicationError::Domain(DomainError::ApprovalOutdated(_)) => "approval_outdated",
+            ApplicationError::RunNotFound(_)
+            | ApplicationError::Storage(StorageError::RunNotFound(_)) => "run_not_found",
+            ApplicationError::ApprovalRequired { .. } => "approval_required",
+            ApplicationError::Elevated => "elevated",
+            ApplicationError::RunInProgress(_) | ApplicationError::RunFinished(_) => {
+                "invalid_state"
+            }
+            ApplicationError::Path(_) => "invalid_input",
             ApplicationError::WorktreeNotFound(_)
             | ApplicationError::Git(GitError::WorktreeNotFound(_)) => "worktree_not_found",
             ApplicationError::Git(GitError::WorktreeDirty(_)) => "worktree_dirty",
@@ -80,6 +92,9 @@ impl From<ApplicationError> for IpcError {
                 | DomainError::InvalidTaskTransition { .. }
                 | DomainError::TaskNotActive(_)
                 | DomainError::InvalidSessionTransition { .. }
+                | DomainError::TaskNotVerifiable(_)
+                | DomainError::InvalidRunTransition { .. }
+                | DomainError::InvalidCheckTransition { .. }
                 | DomainError::NoBaseline,
             ) => "invalid_state",
             ApplicationError::Domain(_) | ApplicationError::OutsideProject(_) => "invalid_input",
@@ -89,8 +104,9 @@ impl From<ApplicationError> for IpcError {
             ApplicationError::Git(GitError::PathNotFound(_)) => "path_not_found",
             ApplicationError::Git(GitError::NotARepository(_)) => "not_a_repository",
             ApplicationError::Git(_) => "git_error",
+            ApplicationError::Internal(_) => "internal",
         };
-        if code == "storage_error" || code == "git_error" {
+        if matches!(code, "storage_error" | "git_error" | "internal") {
             tracing::error!(%err, "command failed");
         }
         let details = match &err {
@@ -103,6 +119,11 @@ impl From<ApplicationError> for IpcError {
             | ApplicationError::OutsideProject(path) => {
                 Some(json!({ "path": path.display().to_string() }))
             }
+            ApplicationError::ApprovalRequired {
+                profile_id,
+                commands,
+            } => Some(json!({ "profileId": profile_id, "commandIds": commands })),
+            ApplicationError::RunInProgress(run_id) => Some(json!({ "runId": run_id })),
             _ => None,
         };
         Self {

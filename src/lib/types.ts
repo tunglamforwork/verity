@@ -268,8 +268,12 @@ export interface ErrorDto {
 /** Codes the backend promises (see `From<ApplicationError> for IpcError`). Never rename one. */
 export const ERROR_CODES = [
   "agent_not_detected",
+  "approval_outdated",
+  "approval_required",
   "change_set_not_found",
+  "duplicate_profile",
   "duplicate_project",
+  "elevated",
   "git_error",
   "git_not_installed",
   "internal",
@@ -277,7 +281,9 @@ export const ERROR_CODES = [
   "invalid_state",
   "not_a_repository",
   "path_not_found",
+  "profile_not_found",
   "project_not_found",
+  "run_not_found",
   "session_not_found",
   "storage_error",
   "task_not_found",
