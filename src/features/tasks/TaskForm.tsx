@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
-import { ArrowDown, ArrowLeft, ArrowUp, Plus, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Plus, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import {
   errorMessage,
   type CriterionInput,
@@ -32,11 +33,12 @@ const newRow = (): Row => ({
 });
 
 const FIELD =
-  "w-full rounded-md border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-emerald-500 focus:outline-none";
+  "w-full rounded-[4px] border border-input bg-panel px-2.5 py-1.5 text-body text-foreground placeholder:text-muted-foreground/70 focus-visible:border-seal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-seal/30";
 
 /** Create a task (pass `projectId`) or edit one (pass `task`). */
 export function TaskForm({ projectId, task }: { projectId: string; task?: TaskDto }) {
-  const show = useNavigation((s) => s.show);
+  const replace = useNavigation((s) => s.replace);
+  const back = useNavigation((s) => s.back);
   const create = useCreateTask();
   const update = useUpdateTask();
   const mutation = task ? update : create;
@@ -79,37 +81,35 @@ export function TaskForm({ projectId, task }: { projectId: string; task?: TaskDt
   const needsCriterion = task?.status === "active" && criteria.length === 0;
   const canSubmit = title.trim() !== "" && !needsCriterion && !mutation.isPending;
 
-  const submit = (e: FormEvent) => {
+  const submit = (e: FormEvent | React.KeyboardEvent) => {
     e.preventDefault();
     if (!canSubmit) return;
-    const onSuccess = (saved: TaskDto) => show({ kind: "task", taskId: saved.id });
     if (task) {
-      update.mutate({ taskId: task.id, title, description, criteria }, { onSuccess });
+      // Editing was opened from the task, so going back lands on it.
+      update.mutate({ taskId: task.id, title, description, criteria }, { onSuccess: back });
     } else {
+      // The form is done with: the new task takes its place in history.
+      const onSuccess = (saved: TaskDto) => replace({ kind: "task", taskId: saved.id });
       create.mutate({ projectId, title, description, criteria }, { onSuccess });
     }
   };
 
-  const back = () => show(task ? { kind: "task", taskId: task.id } : { kind: "dashboard" });
 
   return (
-    <form onSubmit={submit} className="max-w-3xl">
-      <button
-        type="button"
-        onClick={back}
-        className="mb-4 flex items-center gap-1 text-sm text-zinc-400 hover:text-zinc-200"
-      >
-        <ArrowLeft className="size-4" />
-        {task ? "Back to task" : "Back to tasks"}
-      </button>
-      <h2 className="text-xl font-semibold tracking-tight">
-        {task ? "Edit task" : "New task"}
-      </h2>
-      <p className="mt-1 text-sm text-zinc-400">
+    <form
+      onSubmit={submit}
+      onKeyDown={(e) => {
+        // Ctrl+Enter saves from any field, as in most desktop editors.
+        if (e.key === "Enter" && e.ctrlKey) submit(e);
+      }}
+      className="max-w-3xl"
+    >
+      <h1 className="font-display text-title font-semibold">{task ? "Edit task" : "New task"}</h1>
+      <p className="mt-1 text-muted-foreground">
         Describe the work and define what “done” means before an agent starts.
       </p>
 
-      <label className="mt-6 block text-sm font-medium" htmlFor="task-title">
+      <label className="mt-6 block font-medium" htmlFor="task-title">
         Title
       </label>
       <input
@@ -122,8 +122,8 @@ export function TaskForm({ projectId, task }: { projectId: string; task?: TaskDt
         className={`mt-1 ${FIELD}`}
       />
 
-      <label className="mt-5 block text-sm font-medium" htmlFor="task-description">
-        Description <span className="font-normal text-zinc-500">(optional)</span>
+      <label className="mt-5 block font-medium" htmlFor="task-description">
+        Description <span className="font-normal text-muted-foreground">(optional)</span>
       </label>
       <textarea
         id="task-description"
@@ -136,15 +136,15 @@ export function TaskForm({ projectId, task }: { projectId: string; task?: TaskDt
       />
 
       <fieldset className="mt-6">
-        <legend className="text-sm font-medium">Acceptance criteria</legend>
-        <p className="mt-1 text-xs text-zinc-500">
+        <legend className="font-medium">Acceptance criteria</legend>
+        <p className="mt-1 text-caption text-muted-foreground">
           Each criterion is a specific outcome that can be checked. A task needs at least one
           before it can start.
         </p>
         <ol className="mt-3 space-y-2">
           {rows.map((row, i) => (
             <li key={row.key} className="flex items-start gap-2">
-              <span className="mt-2 w-5 shrink-0 text-right text-xs text-zinc-500">{i + 1}.</span>
+              <span className="tabular mt-2 w-5 shrink-0 text-right text-caption text-muted-foreground">{i + 1}.</span>
               <div className="flex-1 space-y-1.5">
                 <input
                   aria-label={`Criterion ${i + 1}`}
@@ -162,7 +162,7 @@ export function TaskForm({ projectId, task }: { projectId: string; task?: TaskDt
                       verificationMethod: e.target.value as VerificationMethod,
                     })
                   }
-                  className="rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-300 focus:border-emerald-500 focus:outline-none"
+                  className="rounded-[4px] border border-input bg-panel px-1.5 py-0.5 text-caption text-muted-foreground focus-visible:border-seal focus-visible:outline-none"
                 >
                   {(Object.keys(METHOD_LABEL) as VerificationMethod[]).map((m) => (
                     <option key={m} value={m}>
@@ -196,44 +196,37 @@ export function TaskForm({ projectId, task }: { projectId: string; task?: TaskDt
           type="button"
           onClick={() => setRows((rs) => [...rs, newRow()])}
           disabled={rows.length >= MAX_CRITERIA}
-          className="mt-3 flex items-center gap-1.5 text-sm text-emerald-400 hover:text-emerald-300 disabled:opacity-50"
+          className="mt-3 flex items-center gap-1.5 rounded px-1 text-seal hover:underline disabled:opacity-50"
         >
           <Plus className="size-4" />
           Add criterion
         </button>
         {task && task.criteria.length > 0 && (
-          <p className="mt-2 text-xs text-zinc-500">
+          <p className="mt-2 text-caption text-muted-foreground">
             Changing a criterion’s wording or method resets its status to Unverified.
           </p>
         )}
       </fieldset>
 
       {needsCriterion && (
-        <p role="alert" className="mt-4 text-sm text-amber-300">
+        <p role="alert" className="mt-4 text-caution">
           An active task needs at least one acceptance criterion.
         </p>
       )}
       {mutation.isError && (
-        <p role="alert" className="mt-4 text-sm text-red-400">
+        <p role="alert" className="mt-4 text-refuted">
           {errorMessage(mutation.error)}
         </p>
       )}
 
-      <div className="mt-6 flex gap-3">
-        <button
-          type="submit"
-          disabled={!canSubmit}
-          className="rounded-md bg-emerald-500 px-4 py-2 text-sm font-medium text-zinc-950 hover:bg-emerald-400 disabled:opacity-50"
-        >
+      <div className="mt-6 flex items-center gap-2 border-t pt-4">
+        <Button type="submit" disabled={!canSubmit} title="Ctrl+Enter">
           {task ? "Save changes" : "Create task"}
-        </button>
-        <button
-          type="button"
-          onClick={back}
-          className="rounded-md px-4 py-2 text-sm text-zinc-300 hover:bg-zinc-900"
-        >
+        </Button>
+        <Button type="button" variant="ghost" onClick={back} title="Esc">
           Cancel
-        </button>
+        </Button>
+        <span className="ml-auto text-caption text-muted-foreground">Ctrl+Enter to save, Esc to cancel</span>
       </div>
     </form>
   );
@@ -257,7 +250,7 @@ function IconButton({
       title={label}
       onClick={onClick}
       disabled={disabled}
-      className="rounded p-1.5 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200 disabled:opacity-30 disabled:hover:bg-transparent"
+      className="rounded-[4px] p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-30 disabled:hover:bg-transparent"
     >
       {children}
     </button>

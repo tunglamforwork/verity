@@ -826,7 +826,7 @@ Use feature-oriented React modules:
 
 ``` text
 src/
-├── features/        one folder per feature (projects, tasks; later agents,
+├── features/        one folder per feature (projects, tasks, sessions; later
 │                    verification, evidence, reports)
 ├── components/ui/   shadcn/ui primitives
 ├── lib/             ipc.ts, types.ts, navigation.ts
@@ -834,8 +834,22 @@ src/
 ```
 
 There is no router. Navigation is Zustand state (`src/lib/navigation.ts`),
-which fits the single-window project-then-task flow. If deep links are
-ever needed, use `HashRouter`, since the packaged app has no server.
+which fits the single-window project-then-task flow. It keeps a Back
+history per project, so Back (toolbar, Alt+Left, mouse Back button)
+behaves as in Explorer. If deep links are ever needed, use `HashRouter`,
+since the packaged app has no server.
+
+The window is a desktop shell, not a web page: a fixed projects sidebar,
+a toolbar with Back and a breadcrumb, a content pane that is the only
+part that scrolls, and a status bar with the selected repository's live
+Git state. Chrome text is not selectable; paths, hashes, descriptions and
+diffs are. The theme follows the Windows light/dark setting. Keyboard
+shortcuts live in `src/lib/shortcuts.ts`.
+
+Visual rule: a solid status mark is a measured fact; a hatched mark is
+something not established (an Unverified or Inconclusive criterion, low
+attribution, a dirty baseline). The UI never draws an unproven state as
+solid.
 
 ### Main screens
 
@@ -843,7 +857,10 @@ ever needed, use `HashRouter`, since the packaged app has no server.
 2.  **Project details:** repository status, agent sessions, task
     history.
 3.  **Create task:** task description and acceptance criteria.
-4.  **Live execution:** agent session, detected changes, activity.
+4.  **Live execution:** the task's *Agent work* tab: its worktree,
+    linked agent sessions with their attribution, captures over time,
+    changed files and the diff. Watcher events only hint that a new
+    capture is due; captures are the record.
 5.  **Verification:** checks, progress, logs, results.
 6.  **Proof report:** criterion-by-criterion evidence.
 7.  **Settings:** verification profiles, process permissions, storage.

@@ -6,10 +6,10 @@ import { TaskForm } from "./TaskForm";
 export function EditTask({ taskId }: { taskId: string }) {
   const query = useTask(taskId);
 
-  if (query.isPending) return <p className="text-zinc-400">Loading…</p>;
+  if (query.isPending) return <p className="text-muted-foreground">Loading…</p>;
   if (query.isError) {
     return (
-      <p role="alert" className="text-red-400">
+      <p role="alert" className="text-refuted">
         {errorMessage(query.error)}
       </p>
     );
