@@ -190,6 +190,48 @@ async fn existing_branch_name_fails_cleanly() {
 }
 
 #[tokio::test]
+async fn failed_add_leaves_nothing_behind() {
+    let (dir, root, head) = repo();
+    // A zero time limit makes the add time out the way a huge checkout does.
+    let git = GitCli::new().with_checkout_timeout(std::time::Duration::ZERO);
+    let wt = dir.path().join("wt");
+
+    let err = git
+        .worktree_add(&root, &wt, "verity/t", &head)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, GitError::Timeout { .. }), "{err}");
+
+    assert!(!wt.exists(), "partial folder must be removed");
+    assert_eq!(git.worktree_list(&root).await.unwrap().len(), 1);
+    assert_eq!(git_output(&root, &["branch", "--list", "verity/t"]), "");
+
+    // So a retry with the normal limit works.
+    GitCli::new()
+        .worktree_add(&root, &wt, "verity/t", &head)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn failed_add_keeps_a_branch_that_was_already_there() {
+    let (dir, root, head) = repo();
+    let git = GitCli::new();
+    git_output(&root, &["branch", "verity/taken"]);
+    let wt = dir.path().join("wt");
+
+    assert!(
+        git.worktree_add(&root, &wt, "verity/taken", &head)
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        git_output(&root, &["branch", "--list", "verity/taken"]),
+        "verity/taken"
+    );
+}
+
+#[tokio::test]
 async fn unknown_path_is_not_found() {
     let (dir, root, _head) = repo();
     let git = GitCli::new();

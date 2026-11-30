@@ -14,6 +14,10 @@ use crate::info::RepoInfo;
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// Writing a whole work tree to disk can take minutes in a large repository
+/// (Windows Defender scans every file), so `worktree add` gets its own limit.
+const DEFAULT_CHECKOUT_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+
 /// Flags passed to every invocation.
 ///
 /// - `core.quotepath=off`: print non-ASCII paths verbatim instead of escaping.
@@ -43,6 +47,7 @@ const DIFF_ARGS: [&str; 4] = ["--no-ext-diff", "--no-textconv", "--no-color", "-
 pub struct GitCli {
     executable: OsString,
     timeout: Duration,
+    checkout_timeout: Duration,
 }
 
 impl Default for GitCli {
@@ -57,6 +62,7 @@ impl GitCli {
         Self {
             executable: "git".into(),
             timeout: DEFAULT_TIMEOUT,
+            checkout_timeout: DEFAULT_CHECKOUT_TIMEOUT,
         }
     }
 
@@ -72,8 +78,29 @@ impl GitCli {
         self
     }
 
+    /// Maximum run time for a command that writes a whole work tree
+    /// (`worktree add`).
+    pub fn with_checkout_timeout(mut self, timeout: Duration) -> Self {
+        self.checkout_timeout = timeout;
+        self
+    }
+
+    pub(crate) fn checkout_timeout(&self) -> Duration {
+        self.checkout_timeout
+    }
+
     pub(crate) async fn run(&self, cwd: Option<&Path>, args: &[&str]) -> GitResult<Output> {
-        self.run_with_env(cwd, args, &[]).await
+        self.run_with_env(cwd, args, &[], self.timeout).await
+    }
+
+    /// Like [`run`](Self::run) with its own time limit.
+    pub(crate) async fn run_timeout(
+        &self,
+        cwd: Option<&Path>,
+        args: &[&str],
+        timeout: Duration,
+    ) -> GitResult<Output> {
+        self.run_with_env(cwd, args, &[], timeout).await
     }
 
     async fn run_with_env(
@@ -81,6 +108,7 @@ impl GitCli {
         cwd: Option<&Path>,
         args: &[&str],
         env: &[(&str, &OsStr)],
+        timeout: Duration,
     ) -> GitResult<Output> {
         let mut cmd = Command::new(&self.executable);
         for key in SCRUBBED_ENV {
@@ -104,12 +132,9 @@ impl GitCli {
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: no console flash
 
         let command = args.join(" ");
-        let output = match tokio::time::timeout(self.timeout, cmd.output()).await {
+        let output = match tokio::time::timeout(timeout, cmd.output()).await {
             Err(_) => {
-                return Err(GitError::Timeout {
-                    command,
-                    timeout: self.timeout,
-                });
+                return Err(GitError::Timeout { command, timeout });
             }
             Ok(Err(e)) if e.kind() == io::ErrorKind::NotFound => {
                 return Err(GitError::NotInstalled);
@@ -199,10 +224,10 @@ impl GitCli {
         }
         let env = [("GIT_INDEX_FILE", temp_index.as_os_str())];
 
-        self.run_with_env(Some(root), &["add", "--all", "--", "."], &env)
+        self.run_with_env(Some(root), &["add", "--all", "--", "."], &env, self.timeout)
             .await?
             .into_success()?;
-        self.run_with_env(Some(root), &["write-tree"], &env)
+        self.run_with_env(Some(root), &["write-tree"], &env, self.timeout)
             .await?
             .into_success()?
             .stdout_text()
