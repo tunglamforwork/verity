@@ -1,6 +1,13 @@
-import { useState, type FormEvent } from "react";
+import { useState, type ClipboardEvent, type FormEvent } from "react";
 import { ArrowDown, ArrowUp, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   errorMessage,
   type CriterionInput,
@@ -10,6 +17,7 @@ import {
 import { useNavigation } from "../../lib/navigation";
 import { METHOD_LABEL } from "./badges";
 import { useCreateTask, useUpdateTask } from "./api";
+import { splitCriteria } from "./splitCriteria";
 
 // Mirrors the limits enforced by the domain layer (which stays authoritative).
 const MAX_TITLE = 200;
@@ -67,6 +75,32 @@ export function TaskForm({ projectId, task }: { projectId: string; task?: TaskDt
       [next[index], next[target]] = [next[target], next[index]];
       return next;
     });
+
+  /**
+   * Pasting a list (numbered, bulleted, or one per line) adds one criterion per
+   * item. A blank row is filled in place; otherwise the items follow the row.
+   * Single-line pastes are left to the browser.
+   */
+  const pasteInto = (key: string, e: ClipboardEvent<HTMLInputElement>) => {
+    const items = splitCriteria(e.clipboardData.getData("text"));
+    if (items.length < 2) return;
+    e.preventDefault();
+    setRows((rs) => {
+      const at = rs.findIndex((r) => r.key === key);
+      if (at < 0) return rs;
+      const current = rs[at];
+      const fillsCurrent = current.description.trim() === "";
+      const room = MAX_CRITERIA - rs.length + (fillsCurrent ? 1 : 0);
+      const added: Row[] = items.slice(0, Math.max(room, 0)).map((d) => ({
+        ...newRow(),
+        description: d.slice(0, MAX_CRITERION),
+        verificationMethod: current.verificationMethod,
+      }));
+      const next = [...rs];
+      next.splice(fillsCurrent ? at : at + 1, fillsCurrent ? 1 : 0, ...added);
+      return next;
+    });
+  };
 
   // Rows left blank are ignored rather than reported as errors.
   const criteria: CriterionInput[] = rows
@@ -139,7 +173,8 @@ export function TaskForm({ projectId, task }: { projectId: string; task?: TaskDt
         <legend className="font-medium">Acceptance criteria</legend>
         <p className="mt-1 text-caption text-muted-foreground">
           Each criterion is a specific outcome that can be checked. A task needs at least one
-          before it can start.
+          before it can start. Paste a numbered or bulleted list into a criterion to split it into
+          separate rows.
         </p>
         <ol className="mt-3 space-y-2">
           {rows.map((row, i) => (
@@ -150,26 +185,32 @@ export function TaskForm({ projectId, task }: { projectId: string; task?: TaskDt
                   aria-label={`Criterion ${i + 1}`}
                   value={row.description}
                   onChange={(e) => patchRow(row.key, { description: e.target.value })}
+                  onPaste={(e) => pasteInto(row.key, e)}
                   maxLength={MAX_CRITERION}
                   placeholder="e.g. Submitting an unknown email shows no account hint"
                   className={FIELD}
                 />
-                <select
-                  aria-label={`Verification method for criterion ${i + 1}`}
+                <Select
                   value={row.verificationMethod}
-                  onChange={(e) =>
-                    patchRow(row.key, {
-                      verificationMethod: e.target.value as VerificationMethod,
-                    })
+                  onValueChange={(v) =>
+                    patchRow(row.key, { verificationMethod: v as VerificationMethod })
                   }
-                  className="rounded-[4px] border border-input bg-panel px-1.5 py-0.5 text-caption text-muted-foreground focus-visible:border-seal focus-visible:outline-none"
                 >
-                  {(Object.keys(METHOD_LABEL) as VerificationMethod[]).map((m) => (
-                    <option key={m} value={m}>
-                      {METHOD_LABEL[m]}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger
+                    size="sm"
+                    aria-label={`Verification method for criterion ${i + 1}`}
+                    className="text-caption text-muted-foreground"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent position="popper" align="start">
+                    {(Object.keys(METHOD_LABEL) as VerificationMethod[]).map((m) => (
+                      <SelectItem key={m} value={m}>
+                        {METHOD_LABEL[m]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
               <div className="mt-1 flex shrink-0">
                 <IconButton label="Move up" disabled={i === 0} onClick={() => move(i, -1)}>

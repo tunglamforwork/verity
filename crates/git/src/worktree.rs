@@ -142,12 +142,37 @@ impl GitWorktrees for GitCli {
         let path_str = path
             .to_str()
             .ok_or_else(|| GitError::PathNotFound(path.to_path_buf()))?;
-        self.run(
-            Some(repo),
-            &["worktree", "add", "-q", "-b", branch, "--", path_str, base],
-        )
-        .await?
-        .into_success()?;
+        // A branch that exists already is not ours to delete if the add fails.
+        let branch_ref = format!("refs/heads/{branch}");
+        let branch_existed = self
+            .run(
+                Some(repo),
+                &["rev-parse", "--verify", "--quiet", &branch_ref],
+            )
+            .await?
+            .code
+            == Some(0);
+
+        let added = match self
+            .run_timeout(
+                Some(repo),
+                &["worktree", "add", "-q", "-b", branch, "--", path_str, base],
+                self.checkout_timeout(),
+            )
+            .await
+        {
+            Ok(out) => out.into_success().map(drop),
+            Err(err) => Err(err),
+        };
+        if let Err(err) = added {
+            // A timeout kills Git mid-checkout. Without this the half-written
+            // folder, its locked Git record and the new branch stay behind:
+            // Git lists a worktree the caller never learned about, and a retry
+            // fails because the folder is taken.
+            self.discard_partial_worktree(repo, path, branch, !branch_existed)
+                .await;
+            return Err(err);
+        }
 
         self.worktree_list(repo)
             .await?
@@ -207,6 +232,34 @@ impl GitWorktrees for GitCli {
 }
 
 impl GitCli {
+    /// Undo a failed `worktree add`, best effort. The caller has checked that
+    /// `path` did not exist beforehand, so whatever is there now is ours.
+    async fn discard_partial_worktree(
+        &self,
+        repo: &Path,
+        path: &Path,
+        branch: &str,
+        delete_branch: bool,
+    ) {
+        // Every step may fail (nothing to remove, already gone); the caller
+        // reports the original error, so these results are deliberately ignored.
+        if let Some(path_str) = path.to_str() {
+            // Git locks a worktree while it is being created, and a killed
+            // `git` leaves the lock: removing a locked worktree takes `-f -f`.
+            let _ = self
+                .run(
+                    Some(repo),
+                    &["worktree", "remove", "--force", "--force", "--", path_str],
+                )
+                .await;
+        }
+        let _ = tokio::fs::remove_dir_all(path).await;
+        let _ = self.worktree_prune(repo).await;
+        if delete_branch {
+            let _ = self.run(Some(repo), &["branch", "-D", "--", branch]).await;
+        }
+    }
+
     /// Modified, staged or untracked (non-ignored) files in the work tree at
     /// `dir`. Commits on the worktree's branch are not "unsaved": the branch
     /// outlives the worktree.

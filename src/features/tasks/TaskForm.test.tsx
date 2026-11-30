@@ -49,10 +49,8 @@ describe("Create task form", () => {
 
     await user.type(screen.getByLabelText("Title"), "Add login");
     await user.type(screen.getByLabelText("Criterion 1"), "Users can sign in");
-    await user.selectOptions(
-      screen.getByLabelText("Verification method for criterion 1"),
-      "evidence_required",
-    );
+    await user.click(screen.getByRole("combobox", { name: "Verification method for criterion 1" }));
+    await user.click(await screen.findByRole("option", { name: "Evidence required" }));
     await user.click(screen.getByRole("button", { name: /add criterion/i }));
     await user.click(screen.getByRole("button", { name: /add criterion/i }));
     await user.type(screen.getByLabelText("Criterion 3"), "Lint passes");
@@ -72,6 +70,39 @@ describe("Create task form", () => {
     // The form is replaced by the task, so Back returns to the dashboard.
     expect(useNavigation.getState().view).toEqual({ kind: "task", taskId: created.id });
     expect(useNavigation.getState().history).toEqual([{ kind: "dashboard" }]);
+  });
+
+  it("splits a pasted list into one criterion per item", async () => {
+    const requests = setup();
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Title"), "Returns");
+    await user.click(screen.getByLabelText("Criterion 1"));
+    await user.paste(
+      "1. Users can return contributions.\n2. Users can view documentation\nto start a return.\n3. AML checks run.",
+    );
+
+    expect(screen.getByLabelText("Criterion 1")).toHaveValue("Users can return contributions.");
+    expect(screen.getByLabelText("Criterion 2")).toHaveValue(
+      "Users can view documentation to start a return.",
+    );
+    expect(screen.getByLabelText("Criterion 3")).toHaveValue("AML checks run.");
+    expect(screen.queryByLabelText("Criterion 4")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Create task" }));
+    expect(requests[0].criteria.map((c) => c.description)).toEqual([
+      "Users can return contributions.",
+      "Users can view documentation to start a return.",
+      "AML checks run.",
+    ]);
+  });
+
+  it("leaves a single-line paste alone", async () => {
+    setup();
+    const user = userEvent.setup();
+    await user.click(screen.getByLabelText("Criterion 1"));
+    await user.paste("3. Just one");
+    expect(screen.getByLabelText("Criterion 1")).toHaveValue("3. Just one");
+    expect(screen.queryByLabelText("Criterion 2")).not.toBeInTheDocument();
   });
 
   it("saves with Ctrl+Enter", async () => {
