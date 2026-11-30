@@ -768,8 +768,19 @@ hands back to Git.
 -   Do not run as administrator.
 -   Require explicit approval for new commands.
 -   Never silently execute agent-provided instructions.
--   On Windows, consider Job Objects for child-process lifecycle and
-    resource management.
+-   On Windows, every check runs in its own Job Object
+    (`KILL_ON_JOB_CLOSE`, no break-away). The child is created suspended
+    and resumed only once it is in the job; timeout, cancel, or the main
+    process exiting ends the whole tree.
+-   Resolve programs to a full path in Verity, never through
+    `CreateProcess`'s search: bare names come only from absolute `PATH`
+    entries (`.com`, `.exe`, `.bat`, `.cmd`), never from the working
+    directory, so a repository cannot plant `npm.cmd` next to its sources.
+-   `.bat`/`.cmd` shims (`npm`, `pnpm`) run through `cmd.exe` by
+    necessity. Arguments `cmd.exe` would interpret (`% ! " ^ & | < >`,
+    line breaks) are refused for them rather than escaped.
+-   Refuse to run anything while Verity itself is elevated (or its token
+    cannot be read).
 
 ### Verification isolation
 
