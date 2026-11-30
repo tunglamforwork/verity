@@ -123,7 +123,7 @@ These rules apply to people and to Claude Code alike.
 - [x] Commands `task_create`, `task_list`, `task_get`, `task_update`, `task_start`, `task_complete`, plus `task_archive`; DTOs and fixtures are covered by the IPC contract check. Task commands take a task id and the project is derived from the task, so there is no project/task pair to mismatch; `task_create` and `task_list` reject an unknown project.
 
 ### 2.5 Frontend
-- [x] Dashboard (projects, recent tasks), create-task form with dynamic criteria rows, task detail with lifecycle actions. Implemented in `src/features/tasks/`. **Pending:** run in the native app, and a component test for at least the create-task form.
+- [x] Dashboard (projects, recent tasks), create-task form with dynamic criteria rows, task detail with lifecycle actions. Implemented in `src/features/tasks/`; the create-task form has component tests (`TaskForm.test.tsx`: order, blank rows, Ctrl+Enter, backend error). **Pending:** run in the native app.
 
 **Done when:** you can create a task with criteria, restart the app, and see it with the right status. **Pending:** check this in the running app.
 
@@ -154,9 +154,10 @@ These rules apply to people and to Claude Code alike.
 - [x] Commands: `agent_session_start`, `agent_session_stop`, `agent_session_list`. Event `agent:session_updated`. Also `agent_session_detect` (candidates in the task's folders), and the 3.1 change-set commands `change_set_capture`, `change_set_list`, `change_set_diff`. A detected session is named by pid but looked up again in Verity's own scan (`agent_not_detected` otherwise). Stopping captures the final change set (a failed capture is reported, not fatal). Every 5 s the app ends detected sessions whose process exited (`Completed`, with a final capture) and emits the event.
 
 ### 3.4 Frontend
-- [ ] Live execution screen: session status, detected changes, diff viewer.
-- [ ] Surface attribution confidence in the UI so it is never implied to be stronger than it is.
-- [ ] Show the task baseline in task detail, and warn when `baseline.wasDirty`: those uncommitted changes predate the task and will appear in its change sets.
+- [ ] Live execution screen: session status, detected changes, diff viewer. Built as the task's **Agent work** tab (`src/features/sessions/`): the task worktree (create, remove with a second confirmation when it has unsaved changes), Find running agents (`agent_session_detect`) and Link by hand, a session list, and per session its details, Capture changes, End session (completed, failed or interrupted), a timeline of captures, the changed files and a diff viewer (`diff.ts` parses Git's patch; large files render in pages). `agent:session_updated` refreshes the sessions; `project:changes_detected` shows "N files changed since the last capture" until the next capture. Component tests in `AgentWork.test.tsx`, parser tests in `diff.test.ts`. **Pending:** run in the native app.
+- [ ] Surface attribution confidence in the UI so it is never implied to be stronger than it is. Every session shows a spelled-out attribution band; low is hatched and amber, and the link dialog and agent scan show the attribution a choice would record before it is made. A test fails if a low-attribution session renders without its warning. **Pending:** run in the native app.
+- [ ] Show the task baseline in task detail, and warn when `baseline.wasDirty`: those uncommitted changes predate the task and will appear in its change sets. On the task's Overview tab, with a test. **Pending:** run in the native app.
+- [ ] Desktop shell and visual system (not in the original plan; asked for alongside 3.4): fixed projects sidebar, toolbar with Back and a breadcrumb, a status bar with live Git state, Back history in `navigation.ts`, shortcuts (Ctrl+N new task, Alt+Left and the mouse Back button, Esc cancels a form, Ctrl+Enter saves it), the Windows light/dark setting followed live, native fonts (Segoe UI Variable, Cascadia Mono for code data), and the rule that hatching marks anything not established. Window opens at 1280×800, minimum 960×640. **Pending:** run in the native app.
 
 **Done when:** start a task, work in its worktree with an agent, and see a persisted change set tied to that task and session.
 

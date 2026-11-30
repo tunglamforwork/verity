@@ -1,182 +1,285 @@
-import { FolderGit2, GitBranch, Plus, ShieldCheck, TriangleAlert } from "lucide-react";
+import { ArrowLeft, ChevronRight, FolderGit2, GitBranch, Plus, ShieldCheck, TriangleAlert } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { errorMessage, type ProjectDetailsDto } from "../../lib/ipc";
-import { useNavigation } from "../../lib/navigation";
+import { shortCommit } from "../../lib/format";
+import { useNavigation, type View } from "../../lib/navigation";
+import { useGlobalShortcuts } from "../../lib/shortcuts";
 import { TaskDashboard } from "../tasks/TaskDashboard";
 import { TaskDetail } from "../tasks/TaskDetail";
 import { EditTask } from "../tasks/EditTask";
 import { TaskForm } from "../tasks/TaskForm";
+import { useTask } from "../tasks/api";
 import { useAddProject, useProjectDetails, useProjects } from "./api";
 
+/**
+ * The application window: projects sidebar, a toolbar with Back and the
+ * breadcrumb, the content pane (the only part that scrolls), and a status bar
+ * with the selected repository's live Git state.
+ */
 export function ProjectsPage() {
   const projects = useProjects();
   const add = useAddProject();
   const selectedId = useNavigation((s) => s.projectId);
-  const setSelectedId = useNavigation((s) => s.selectProject);
+  const selectProject = useNavigation((s) => s.selectProject);
 
   const list = projects.data ?? [];
   // Fall back to the first project when nothing (or a stale id) is selected.
   const activeId = list.find((p) => p.id === selectedId)?.id ?? list[0]?.id ?? null;
+  useGlobalShortcuts(activeId !== null);
 
   return (
-    <div className="flex h-screen bg-zinc-950 text-zinc-100">
-      <aside className="flex w-72 shrink-0 flex-col border-r border-zinc-800">
-        <header className="flex items-center gap-2 px-4 py-4">
-          <ShieldCheck className="size-5 text-emerald-400" />
-          <span className="font-semibold tracking-tight">Verity</span>
+    <div className="grid h-screen grid-cols-[15rem_1fr] grid-rows-[1fr_auto]">
+      <aside className="row-span-2 flex min-h-0 flex-col border-r bg-chrome">
+        <header className="flex h-12 items-center gap-2 px-4">
+          <ShieldCheck className="size-[18px] text-seal" aria-hidden />
+          <span className="font-display text-subhead font-semibold">Verity</span>
         </header>
 
-        <div className="px-3 pb-3">
-          <button
-            type="button"
-            onClick={() =>
-              add.mutate(undefined, { onSuccess: (p) => p && setSelectedId(p.id) })
-            }
+        <p id="projects-label" className="px-4 pt-2 pb-1.5 text-caption text-muted-foreground">
+          Projects
+        </p>
+        <nav className="min-h-0 flex-1 overflow-y-auto px-2" aria-labelledby="projects-label">
+          {projects.isPending && (
+            <div className="grid gap-1.5 px-2">
+              <Skeleton className="h-6" />
+              <Skeleton className="h-6 w-3/4" />
+            </div>
+          )}
+          {projects.isError && (
+            <p role="alert" className="px-2 text-caption text-refuted">
+              {errorMessage(projects.error)}
+            </p>
+          )}
+          <ul className="grid gap-px">
+            {list.map((p) => {
+              const active = p.id === activeId;
+              return (
+                <li key={p.id}>
+                  <button
+                    type="button"
+                    onClick={() => selectProject(p.id)}
+                    aria-current={active}
+                    title={p.rootPath}
+                    className={cn(
+                      "relative flex h-8 w-full items-center gap-2 rounded-[4px] pr-2 pl-3 text-left",
+                      active ? "bg-sidebar-accent text-foreground" : "text-foreground/80 hover:bg-sidebar-accent/60",
+                    )}
+                  >
+                    {active && <span aria-hidden className="absolute inset-y-1.5 left-0 w-[3px] rounded-full bg-seal" />}
+                    <FolderGit2 className={cn("size-4 shrink-0", active ? "text-seal" : "text-muted-foreground")} />
+                    <span className="truncate">{p.name}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
+
+        <div className="border-t p-3">
+          <Button
+            variant="outline"
+            className="w-full justify-start"
+            onClick={() => add.mutate(undefined, { onSuccess: (p) => p && selectProject(p.id) })}
             disabled={add.isPending}
-            className="flex w-full items-center justify-center gap-2 rounded-md bg-emerald-500 px-3 py-2 text-sm font-medium text-zinc-950 hover:bg-emerald-400 disabled:opacity-60"
           >
-            <Plus className="size-4" />
+            <Plus />
             Add project
-          </button>
+          </Button>
           {add.isError && (
-            <p role="alert" className="mt-2 text-xs text-red-400">
+            <p role="alert" className="mt-2 text-caption text-refuted">
               {errorMessage(add.error)}
             </p>
           )}
         </div>
-
-        <nav className="flex-1 overflow-y-auto px-2 pb-2" aria-label="Projects">
-          {projects.isError && (
-            <p role="alert" className="px-2 text-xs text-red-400">
-              {errorMessage(projects.error)}
-            </p>
-          )}
-          {list.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              onClick={() => setSelectedId(p.id)}
-              aria-current={p.id === activeId}
-              className={`flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm ${
-                p.id === activeId ? "bg-zinc-800" : "hover:bg-zinc-900"
-              }`}
-            >
-              <FolderGit2 className="size-4 shrink-0 text-zinc-400" />
-              <span className="truncate">{p.name}</span>
-            </button>
-          ))}
-        </nav>
       </aside>
 
-      <main className="flex-1 overflow-y-auto p-8">
-        {projects.isPending ? (
-          <p className="text-zinc-400">Loading…</p>
-        ) : activeId ? (
-          <ProjectDetails id={activeId} />
-        ) : (
-          <EmptyState />
-        )}
-      </main>
+      {projects.isPending ? (
+        <main className="p-8" />
+      ) : activeId ? (
+        <ProjectWorkspace id={activeId} />
+      ) : (
+        <>
+          <main className="overflow-y-auto">
+            <EmptyState />
+          </main>
+          <footer className="h-6 border-t bg-chrome" />
+        </>
+      )}
     </div>
   );
 }
 
 function EmptyState() {
   return (
-    <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
-      <ShieldCheck className="size-12 text-emerald-400" />
-      <h1 className="text-3xl font-semibold tracking-tight">Verity</h1>
-      <p className="text-zinc-400">Don't trust the claim. Verify the work.</p>
-      <p className="mt-4 text-sm text-zinc-500">
-        Add a local Git repository to get started.
+    <div className="flex h-full flex-col items-center justify-center px-8 text-center">
+      <div className="hatch mb-6 grid size-16 place-items-center rounded-lg border text-seal">
+        <ShieldCheck className="size-7" />
+      </div>
+      <h1 className="font-display text-display font-semibold">Check the work, not the claim</h1>
+      <p className="mt-2 max-w-md text-muted-foreground">
+        Verity records what a task must achieve, watches what a coding agent changes, and keeps the evidence on
+        this computer.
       </p>
+      <p className="mt-6 text-foreground">Add a local Git repository to get started.</p>
+      <p className="mt-1 text-caption text-muted-foreground">Use Add project at the bottom of the sidebar.</p>
     </div>
   );
 }
 
-function ProjectDetails({ id }: { id: string }) {
+function ProjectWorkspace({ id }: { id: string }) {
   const details = useProjectDetails(id);
   const view = useNavigation((s) => s.view);
 
-  if (details.isPending) return <p className="text-zinc-400">Loading…</p>;
-  if (details.isError) {
-    return (
-      <p role="alert" className="text-red-400">
-        {errorMessage(details.error)}
-      </p>
-    );
-  }
-
-  const { project, status, statusError } = details.data;
   return (
-    <div className="max-w-3xl">
-      <h1 className="text-2xl font-semibold tracking-tight">{project.name}</h1>
-      <p className="mt-1 break-all font-mono text-sm text-zinc-400">{project.rootPath}</p>
-
-      {view.kind === "dashboard" ? (
-        <>
-          <RepositoryStatus
-            defaultBranch={project.defaultBranch}
-            createdAt={project.createdAt}
-            status={status}
-            statusError={statusError}
-          />
-          <div className="mt-10">
-            <TaskDashboard projectId={project.id} />
+    <>
+      <div className="flex min-h-0 flex-col">
+        <Toolbar projectName={details.data?.project.name ?? ""} view={view} />
+        <main className="min-h-0 flex-1 overflow-y-auto">
+          <div className="mx-auto max-w-6xl px-8 py-6">
+            {details.isPending ? (
+              <div className="grid gap-3">
+                <Skeleton className="h-8 w-1/3" />
+                <Skeleton className="h-4 w-1/2" />
+              </div>
+            ) : details.isError ? (
+              <p role="alert" className="text-refuted">
+                {errorMessage(details.error)}
+              </p>
+            ) : (
+              <Content details={details.data} view={view} />
+            )}
           </div>
-        </>
-      ) : (
-        <div className="mt-8">
-          {view.kind === "new-task" && <TaskForm projectId={project.id} />}
-          {view.kind === "task" && <TaskDetail key={view.taskId} taskId={view.taskId} />}
-          {view.kind === "edit-task" && <EditTask key={view.taskId} taskId={view.taskId} />}
+        </main>
+      </div>
+      <StatusBar details={details.data ?? null} />
+    </>
+  );
+}
+
+function Content({ details, view }: { details: ProjectDetailsDto; view: View }) {
+  const { project, statusError } = details;
+  switch (view.kind) {
+    case "dashboard":
+      return (
+        <div className="grid gap-6">
+          <header>
+            <h1 className="font-display text-display font-semibold">{project.name}</h1>
+            <p className="selectable mt-1 font-mono text-caption text-muted-foreground">{project.rootPath}</p>
+          </header>
+          {statusError && (
+            <div role="alert" className="hatch flex gap-3 rounded-md border border-caution/50 px-4 py-3 text-caution">
+              <TriangleAlert className="mt-0.5 size-4 shrink-0" />
+              <span className="text-foreground">{statusError}</span>
+            </div>
+          )}
+          <TaskDashboard projectId={project.id} />
         </div>
+      );
+    case "new-task":
+      return <TaskForm projectId={project.id} />;
+    case "task":
+      return <TaskDetail key={view.taskId} taskId={view.taskId} tab={view.tab} projectRoot={project.rootPath} />;
+    case "edit-task":
+      return <EditTask key={view.taskId} taskId={view.taskId} />;
+  }
+}
+
+function Toolbar({ projectName, view }: { projectName: string; view: View }) {
+  const back = useNavigation((s) => s.back);
+  const show = useNavigation((s) => s.show);
+  const canGoBack = useNavigation((s) => s.history.length > 0 || s.view.kind !== "dashboard");
+
+  return (
+    <div className="flex h-12 shrink-0 items-center gap-2 border-b px-3">
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        onClick={back}
+        disabled={!canGoBack}
+        aria-label="Back"
+        title="Back (Alt+Left)"
+      >
+        <ArrowLeft />
+      </Button>
+      <nav aria-label="Breadcrumb" className="min-w-0 flex-1">
+        <ol className="flex min-w-0 items-center gap-1 text-muted-foreground">
+          <Crumb onClick={view.kind === "dashboard" ? undefined : () => show({ kind: "dashboard" })}>
+            {projectName}
+          </Crumb>
+          {view.kind === "new-task" && <Crumb>New task</Crumb>}
+          {(view.kind === "task" || view.kind === "edit-task") && (
+            <TaskCrumb
+              taskId={view.taskId}
+              onClick={view.kind === "edit-task" ? () => show({ kind: "task", taskId: view.taskId }) : undefined}
+            />
+          )}
+          {view.kind === "edit-task" && <Crumb>Edit</Crumb>}
+        </ol>
+      </nav>
+      {view.kind === "dashboard" && (
+        <Button variant="outline" size="sm" onClick={() => show({ kind: "new-task" })} title="New task (Ctrl+N)">
+          <Plus />
+          New task
+          <kbd className="ml-1 font-sans text-caption opacity-70">Ctrl+N</kbd>
+        </Button>
       )}
     </div>
   );
 }
 
-function RepositoryStatus({
-  defaultBranch,
-  createdAt,
-  status,
-  statusError,
-}: Pick<ProjectDetailsDto["project"], "defaultBranch" | "createdAt"> &
-  Pick<ProjectDetailsDto, "status" | "statusError">) {
-  return (
-    <>
-      {statusError && (
-        <div
-          role="alert"
-          className="mt-6 flex gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-300"
-        >
-          <TriangleAlert className="mt-0.5 size-4 shrink-0" />
-          <span>{statusError}</span>
-        </div>
-      )}
+function TaskCrumb({ taskId, onClick }: { taskId: string; onClick?: () => void }) {
+  const task = useTask(taskId);
+  return <Crumb onClick={onClick}>{task.data?.title ?? "Task"}</Crumb>;
+}
 
-      <dl className="mt-6 grid grid-cols-[10rem_1fr] gap-y-3 text-sm">
-        <dt className="text-zinc-500">Default branch</dt>
-        <dd>{defaultBranch ?? "—"}</dd>
-        {status && (
-          <>
-            <dt className="text-zinc-500">Current branch</dt>
-            <dd className="flex items-center gap-1.5">
-              <GitBranch className="size-4 text-zinc-400" />
-              {status.currentBranch ?? "detached HEAD"}
-            </dd>
-            <dt className="text-zinc-500">HEAD</dt>
-            <dd className="font-mono">
-              {status.headCommit ? status.headCommit.slice(0, 10) : "no commits yet"}
-            </dd>
-            <dt className="text-zinc-500">Working tree</dt>
-            <dd className={status.isDirty ? "text-amber-300" : "text-emerald-400"}>
-              {status.isDirty ? "Uncommitted changes" : "Clean"}
-            </dd>
-          </>
-        )}
-        <dt className="text-zinc-500">Registered</dt>
-        <dd>{new Date(createdAt).toLocaleString()}</dd>
-      </dl>
-    </>
+function Crumb({ children, onClick }: { children: React.ReactNode; onClick?: () => void }) {
+  return (
+    <li className="flex min-w-0 items-center gap-1 first:[&>svg]:hidden">
+      <ChevronRight className="size-3.5 shrink-0 opacity-60" aria-hidden />
+      {onClick ? (
+        <button type="button" onClick={onClick} className="truncate rounded px-1 hover:bg-accent hover:text-foreground">
+          {children}
+        </button>
+      ) : (
+        <span aria-current="page" className="truncate px-1 text-foreground">
+          {children}
+        </span>
+      )}
+    </li>
+  );
+}
+
+function StatusBar({ details }: { details: ProjectDetailsDto | null }) {
+  const status = details?.status ?? null;
+  return (
+    <footer
+      aria-label="Repository status"
+      className="col-start-2 flex h-6 items-center gap-4 border-t bg-chrome px-3 text-caption text-muted-foreground"
+    >
+      {details?.statusError ? (
+        <span className="flex items-center gap-1.5 text-caution">
+          <TriangleAlert className="size-3" />
+          Repository unavailable
+        </span>
+      ) : status ? (
+        <>
+          <span className="flex items-center gap-1.5" title="Current branch">
+            <GitBranch className="size-3" />
+            {status.currentBranch ?? "detached HEAD"}
+          </span>
+          <span className="font-mono" title={status.headCommit ?? undefined}>
+            {status.headCommit ? shortCommit(status.headCommit) : "no commits yet"}
+          </span>
+          <span className={status.isDirty ? "text-caution" : "text-proven"}>
+            {status.isDirty ? "Uncommitted changes" : "Clean"}
+          </span>
+        </>
+      ) : null}
+      {details?.project.defaultBranch && (
+        <span className="ml-auto">Default branch {details.project.defaultBranch}</span>
+      )}
+    </footer>
   );
 }

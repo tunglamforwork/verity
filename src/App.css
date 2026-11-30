@@ -1,13 +1,49 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
-@import "@fontsource-variable/geist";
 
 @custom-variant dark (&:is(.dark *));
 
+/*
+ * Verity's visual system.
+ *
+ * One rule carries the identity: hatching means "not established". Anything
+ * Verity has not measured or cannot attribute with confidence (an Unverified
+ * criterion, a low-confidence session, a dirty baseline) is drawn with a
+ * diagonal hatch (`.hatch`). Solid fills are reserved for facts.
+ *
+ * Type is the native Windows UI face; monospace appears only for code data
+ * (paths, hashes, diffs).
+ */
+
 @theme inline {
     --font-heading: var(--font-sans);
-    --font-sans: 'Geist Variable', sans-serif;
+    --font-sans: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+    --font-display: "Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+    --font-mono: "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+
+    /* Desktop scale: 13px body, steps of roughly 1.2. */
+    --text-caption: 0.75rem;
+    --text-caption--line-height: 1rem;
+    --text-body: 0.8125rem;
+    --text-body--line-height: 1.25rem;
+    --text-subhead: 0.9375rem;
+    --text-subhead--line-height: 1.375rem;
+    --text-title: 1.25rem;
+    --text-title--line-height: 1.625rem;
+    --text-display: 1.625rem;
+    --text-display--line-height: 2rem;
+
+    --color-chrome: var(--chrome);
+    --color-panel: var(--panel);
+    --color-seal: var(--seal);
+    --color-seal-foreground: var(--seal-foreground);
+    --color-proven: var(--proven);
+    --color-refuted: var(--refuted);
+    --color-caution: var(--caution);
+    --color-diff-add: var(--diff-add);
+    --color-diff-del: var(--diff-del);
+
     --color-sidebar-ring: var(--sidebar-ring);
     --color-sidebar-border: var(--sidebar-border);
     --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -48,83 +84,188 @@
     --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+/* Light: follows the Windows theme (see src/lib/theme.ts). */
 :root {
-    --background: oklch(1 0 0);
-    --foreground: oklch(0.145 0 0);
-    --card: oklch(1 0 0);
-    --card-foreground: oklch(0.145 0 0);
-    --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.145 0 0);
-    --primary: oklch(0.205 0 0);
-    --primary-foreground: oklch(0.985 0 0);
-    --secondary: oklch(0.97 0 0);
-    --secondary-foreground: oklch(0.205 0 0);
-    --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.556 0 0);
-    --accent: oklch(0.97 0 0);
-    --accent-foreground: oklch(0.205 0 0);
-    --destructive: oklch(0.577 0.245 27.325);
-    --border: oklch(0.922 0 0);
-    --input: oklch(0.922 0 0);
-    --ring: oklch(0.708 0 0);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
-    --radius: 0.625rem;
-    --sidebar: oklch(0.985 0 0);
-    --sidebar-foreground: oklch(0.145 0 0);
-    --sidebar-primary: oklch(0.205 0 0);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.97 0 0);
-    --sidebar-accent-foreground: oklch(0.205 0 0);
-    --sidebar-border: oklch(0.922 0 0);
-    --sidebar-ring: oklch(0.708 0 0);
+    --chrome: #e9edf2;
+    --panel: #ffffff;
+    --seal: #3d55c9;
+    --seal-foreground: #ffffff;
+    --proven: #1f8a5b;
+    --refuted: #c8363b;
+    --caution: #a86b0c;
+    --diff-add: color-mix(in oklab, #1f8a5b 14%, transparent);
+    --diff-del: color-mix(in oklab, #c8363b 12%, transparent);
+
+    --background: #f5f7fa;
+    --foreground: #1a2230;
+    --card: #ffffff;
+    --card-foreground: #1a2230;
+    --popover: #ffffff;
+    --popover-foreground: #1a2230;
+    --primary: #3d55c9;
+    --primary-foreground: #ffffff;
+    --secondary: #e9edf2;
+    --secondary-foreground: #1a2230;
+    --muted: #e9edf2;
+    --muted-foreground: #5b6676;
+    --accent: #e1e6ee;
+    --accent-foreground: #1a2230;
+    --destructive: #c8363b;
+    --border: #d5dce4;
+    --input: #c6cfd9;
+    --ring: #3d55c9;
+    --chart-1: #3d55c9;
+    --chart-2: #1f8a5b;
+    --chart-3: #a86b0c;
+    --chart-4: #c8363b;
+    --chart-5: #5b6676;
+    --radius: 0.375rem;
+    --sidebar: #e9edf2;
+    --sidebar-foreground: #1a2230;
+    --sidebar-primary: #3d55c9;
+    --sidebar-primary-foreground: #ffffff;
+    --sidebar-accent: #dbe1ea;
+    --sidebar-accent-foreground: #1a2230;
+    --sidebar-border: #d5dce4;
+    --sidebar-ring: #3d55c9;
 }
 
 .dark {
-    --background: oklch(0.145 0 0);
-    --foreground: oklch(0.985 0 0);
-    --card: oklch(0.205 0 0);
-    --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.205 0 0);
-    --popover-foreground: oklch(0.985 0 0);
-    --primary: oklch(0.922 0 0);
-    --primary-foreground: oklch(0.205 0 0);
-    --secondary: oklch(0.269 0 0);
-    --secondary-foreground: oklch(0.985 0 0);
-    --muted: oklch(0.269 0 0);
-    --muted-foreground: oklch(0.708 0 0);
-    --accent: oklch(0.269 0 0);
-    --accent-foreground: oklch(0.985 0 0);
-    --destructive: oklch(0.704 0.191 22.216);
-    --border: oklch(1 0 0 / 10%);
-    --input: oklch(1 0 0 / 15%);
-    --ring: oklch(0.556 0 0);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
-    --sidebar: oklch(0.205 0 0);
-    --sidebar-foreground: oklch(0.985 0 0);
-    --sidebar-primary: oklch(0.488 0.243 264.376);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.269 0 0);
-    --sidebar-accent-foreground: oklch(0.985 0 0);
-    --sidebar-border: oklch(1 0 0 / 10%);
-    --sidebar-ring: oklch(0.556 0 0);
+    --chrome: #12161c;
+    --panel: #20262f;
+    --seal: #a7b8ff;
+    --seal-foreground: #121a3a;
+    --proven: #63c99b;
+    --refuted: #ef7b7e;
+    --caution: #e3b35f;
+    --diff-add: color-mix(in oklab, #63c99b 13%, transparent);
+    --diff-del: color-mix(in oklab, #ef7b7e 12%, transparent);
+
+    --background: #191e25;
+    --foreground: #e4e8ee;
+    --card: #20262f;
+    --card-foreground: #e4e8ee;
+    --popover: #232a34;
+    --popover-foreground: #e4e8ee;
+    --primary: #a7b8ff;
+    --primary-foreground: #121a3a;
+    --secondary: #272e38;
+    --secondary-foreground: #e4e8ee;
+    --muted: #272e38;
+    --muted-foreground: #8e98a6;
+    --accent: #2a323d;
+    --accent-foreground: #e4e8ee;
+    --destructive: #ef7b7e;
+    --border: #2d3540;
+    --input: #3a4350;
+    --ring: #a7b8ff;
+    --chart-1: #a7b8ff;
+    --chart-2: #63c99b;
+    --chart-3: #e3b35f;
+    --chart-4: #ef7b7e;
+    --chart-5: #8e98a6;
+    --sidebar: #12161c;
+    --sidebar-foreground: #e4e8ee;
+    --sidebar-primary: #a7b8ff;
+    --sidebar-primary-foreground: #121a3a;
+    --sidebar-accent: #222933;
+    --sidebar-accent-foreground: #e4e8ee;
+    --sidebar-border: #232a33;
+    --sidebar-ring: #a7b8ff;
 }
 
 @layer base {
-  * {
-    @apply border-border outline-ring/50;
+    * {
+        @apply border-border outline-ring/50;
     }
-  body {
-    @apply bg-background text-foreground;
+    html {
+        @apply font-sans;
+        font-size: 16px;
+        color-scheme: light;
     }
-  html {
-    @apply font-sans;
+    html.dark {
+        color-scheme: dark;
+    }
+    body {
+        @apply bg-background text-body text-foreground antialiased;
+        /* A desktop window: chrome is not a document to select or drag. */
+        user-select: none;
+        -webkit-user-select: none;
+        cursor: default;
+        overflow: hidden;
+    }
+    /* Content a person may want to copy stays selectable. */
+    input,
+    textarea,
+    pre,
+    code,
+    .selectable {
+        user-select: text;
+        -webkit-user-select: text;
+    }
+    /* Desktop controls use the arrow, not the web's pointing hand. */
+    button,
+    [role="button"],
+    [role="tab"],
+    a {
+        cursor: default;
+    }
+    :focus-visible {
+        outline: 2px solid var(--ring);
+        outline-offset: 2px;
+    }
+    img,
+    svg {
+        -webkit-user-drag: none;
+    }
+
+    ::-webkit-scrollbar {
+        width: 10px;
+        height: 10px;
+    }
+    ::-webkit-scrollbar-thumb {
+        background: color-mix(in oklab, var(--muted-foreground) 35%, transparent);
+        border: 3px solid transparent;
+        border-radius: 999px;
+        background-clip: padding-box;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+        background-color: color-mix(in oklab, var(--muted-foreground) 60%, transparent);
+    }
+    ::-webkit-scrollbar-track,
+    ::-webkit-scrollbar-corner {
+        background: transparent;
+    }
+}
+
+@layer utilities {
+    /* "Not established": diagonal hatch in the element's current colour. */
+    .hatch {
+        background-image: repeating-linear-gradient(
+            135deg,
+            color-mix(in oklab, currentColor 22%, transparent) 0 1px,
+            transparent 1px 6px
+        );
+    }
+    .hatch-strong {
+        background-image: repeating-linear-gradient(
+            135deg,
+            color-mix(in oklab, currentColor 38%, transparent) 0 1.5px,
+            transparent 1.5px 6px
+        );
+    }
+    .tabular {
+        font-variant-numeric: tabular-nums;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
     }
 }
