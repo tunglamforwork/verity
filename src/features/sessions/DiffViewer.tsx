@@ -38,7 +38,7 @@ export function ChangeSetView({ changeSet }: { changeSet: ChangeSetDto }) {
   const deleted = changeSet.files.reduce((n, f) => n + (f.deletions ?? 0), 0);
 
   return (
-    <div className="grid min-h-[24rem] grid-cols-[minmax(14rem,18rem)_1fr] overflow-hidden rounded-md border bg-panel">
+    <div className="grid min-h-[24rem] grid-cols-[minmax(14rem,18rem)_minmax(0,1fr)] overflow-hidden rounded-md border bg-panel">
       <div className="flex min-h-0 flex-col border-r">
         <p className="flex items-center justify-between border-b px-3 py-2 text-caption text-muted-foreground">
           <span>

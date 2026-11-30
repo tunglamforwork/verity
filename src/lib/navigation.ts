@@ -1,14 +1,16 @@
 import { create } from "zustand";
 
 /** Tabs of the task screen. `work` is the live execution view. */
-export type TaskTab = "overview" | "work";
+export type TaskTab = "overview" | "work" | "verification";
 
 /** What the main pane shows for the selected project. */
 export type View =
   | { kind: "dashboard" }
   | { kind: "new-task" }
   | { kind: "task"; taskId: string; tab?: TaskTab }
-  | { kind: "edit-task"; taskId: string };
+  | { kind: "edit-task"; taskId: string }
+  /** The project's verification profiles. */
+  | { kind: "profiles" };
 
 interface Navigation {
   projectId: string | null;

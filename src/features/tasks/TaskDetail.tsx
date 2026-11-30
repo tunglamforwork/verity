@@ -17,6 +17,7 @@ import { errorMessage, type BaselineDto, type TaskDto } from "../../lib/ipc";
 import { formatTime, shortCommit } from "../../lib/format";
 import { useNavigation, type TaskTab } from "../../lib/navigation";
 import { AgentWork } from "../sessions/AgentWork";
+import { VerificationPanel } from "../verification/VerificationPanel";
 import { CriterionStatusBadge, METHOD_LABEL, TaskStatusBadge } from "./badges";
 import { useArchiveTask, useCompleteTask, useStartTask, useTask } from "./api";
 
@@ -64,7 +65,7 @@ function TaskView({ task, tab, projectRoot }: { task: TaskDto; tab: TaskTab; pro
   const hasCriteria = task.criteria.length > 0;
 
   return (
-    <div className="grid gap-5">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
       <header className="flex items-start gap-4">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-3">
@@ -126,6 +127,9 @@ function TaskView({ task, tab, projectRoot }: { task: TaskDto; tab: TaskTab; pro
           <TabsTrigger value="work" className="flex-none px-3">
             Agent work
           </TabsTrigger>
+          <TabsTrigger value="verification" className="flex-none px-3">
+            Verification
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="overview" className="grid gap-6 pt-4">
@@ -167,6 +171,10 @@ function TaskView({ task, tab, projectRoot }: { task: TaskDto; tab: TaskTab; pro
 
         <TabsContent value="work" className="pt-4">
           <AgentWork task={task} projectRoot={projectRoot} />
+        </TabsContent>
+
+        <TabsContent value="verification" className="pt-4">
+          <VerificationPanel task={task} />
         </TabsContent>
       </Tabs>
 
