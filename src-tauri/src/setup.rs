@@ -17,12 +17,22 @@ pub fn init_tracing() {
     let _ = tracing_subscriber::fmt().try_init();
 }
 
-/// `%LOCALAPPDATA%\Verity` on Windows.
+/// `%LOCALAPPDATA%\Verity` on Windows, or `VERITY_DATA_DIR` when set (for
+/// trying a branch or testing without touching your own data).
 ///
 /// Local, not roaming: a live SQLite database must not be synced between
 /// machines.
 pub fn data_dir(app: &App) -> Result<PathBuf, tauri::Error> {
+    if let Some(dir) = std::env::var_os(DATA_DIR_VAR).filter(|d| !d.is_empty()) {
+        return Ok(PathBuf::from(dir));
+    }
     Ok(app.path().local_data_dir()?.join(APP_DIR_NAME))
+}
+
+const DATA_DIR_VAR: &str = "VERITY_DATA_DIR";
+
+fn uses_default_data_dir() -> bool {
+    std::env::var_os(DATA_DIR_VAR).is_none_or(|d| d.is_empty())
 }
 
 /// Tauri `setup` hook: create the data directory, open the database, run
@@ -34,8 +44,11 @@ pub fn init(app: &mut App) -> Result<(), Box<dyn Error>> {
     tracing::info!(data_dir = %dir.display(), "starting Verity");
 
     // Early builds kept the database in Tauri's default (roaming) app-data
-    // directory. Carry it over rather than silently starting empty.
-    if let Ok(legacy) = app.path().app_data_dir() {
+    // directory. Carry it over rather than silently starting empty (never
+    // into a folder named by `VERITY_DATA_DIR`).
+    if uses_default_data_dir()
+        && let Ok(legacy) = app.path().app_data_dir()
+    {
         adopt_legacy_database(&legacy, &dir)?;
     }
 

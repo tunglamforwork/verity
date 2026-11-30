@@ -1,4 +1,13 @@
-import { ArrowLeft, ChevronRight, FolderGit2, GitBranch, Plus, ShieldCheck, TriangleAlert } from "lucide-react";
+import {
+  ArrowLeft,
+  ChevronRight,
+  FolderGit2,
+  GitBranch,
+  ListChecks,
+  Plus,
+  ShieldCheck,
+  TriangleAlert,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -11,6 +20,7 @@ import { TaskDetail } from "../tasks/TaskDetail";
 import { EditTask } from "../tasks/EditTask";
 import { TaskForm } from "../tasks/TaskForm";
 import { useTask } from "../tasks/api";
+import { ProfilesView } from "../verification/ProfilesView";
 import { useAddProject, useProjectDetails, useProjects } from "./api";
 
 /**
@@ -30,7 +40,7 @@ export function ProjectsPage() {
   useGlobalShortcuts(activeId !== null);
 
   return (
-    <div className="grid h-screen grid-cols-[15rem_1fr] grid-rows-[1fr_auto]">
+    <div className="grid h-screen grid-cols-[15rem_minmax(0,1fr)] grid-rows-[1fr_auto]">
       <aside className="row-span-2 flex min-h-0 flex-col border-r bg-chrome">
         <header className="flex h-12 items-center gap-2 px-4">
           <ShieldCheck className="size-[18px] text-seal" aria-hidden />
@@ -163,7 +173,7 @@ function Content({ details, view }: { details: ProjectDetailsDto; view: View }) 
   switch (view.kind) {
     case "dashboard":
       return (
-        <div className="grid gap-6">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
           <header>
             <h1 className="font-display text-display font-semibold">{project.name}</h1>
             <p className="selectable mt-1 font-mono text-caption text-muted-foreground">{project.rootPath}</p>
@@ -183,6 +193,8 @@ function Content({ details, view }: { details: ProjectDetailsDto; view: View }) 
       return <TaskDetail key={view.taskId} taskId={view.taskId} tab={view.tab} projectRoot={project.rootPath} />;
     case "edit-task":
       return <EditTask key={view.taskId} taskId={view.taskId} />;
+    case "profiles":
+      return <ProfilesView projectId={project.id} />;
   }
 }
 
@@ -216,8 +228,15 @@ function Toolbar({ projectName, view }: { projectName: string; view: View }) {
             />
           )}
           {view.kind === "edit-task" && <Crumb>Edit</Crumb>}
+          {view.kind === "profiles" && <Crumb>Verification profiles</Crumb>}
         </ol>
       </nav>
+      {view.kind === "dashboard" && (
+        <Button variant="ghost" size="sm" onClick={() => show({ kind: "profiles" })}>
+          <ListChecks />
+          Verification profiles
+        </Button>
+      )}
       {view.kind === "dashboard" && (
         <Button variant="outline" size="sm" onClick={() => show({ kind: "new-task" })} title="New task (Ctrl+N)">
           <Plus />

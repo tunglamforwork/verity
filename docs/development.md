@@ -36,6 +36,12 @@ Everything lives under `%LOCALAPPDATA%\Verity\`. The SQLite database is `verity.
 
 To reset local state, close the app and delete `%LOCALAPPDATA%\Verity\`.
 
+To try a branch without touching your own data (for example one that adds a migration), point the app at another folder with `VERITY_DATA_DIR`:
+
+```powershell
+$env:VERITY_DATA_DIR = "$env:TEMP\verity-try"; pnpm tauri dev
+```
+
 ## Checks
 
 CI (`.github/workflows/ci.yml`, `windows-latest`) runs all of these on every pull request. Run them locally before pushing:

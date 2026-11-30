@@ -90,7 +90,7 @@ export function AgentWork({ task, projectRoot }: { task: TaskDto; projectRoot: s
   }
 
   return (
-    <div className="grid gap-6">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
       <WorktreeStrip
         task={task}
         worktree={worktree}
@@ -139,7 +139,7 @@ export function AgentWork({ task, projectRoot }: { task: TaskDto; projectRoot: s
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-[15rem_1fr] gap-4">
+          <div className="grid grid-cols-[15rem_minmax(0,1fr)] gap-4">
             <SessionList sessions={list} selectedId={selected?.id ?? null} onSelect={setSelectedId} />
             {selected && (
               <SessionDetail
@@ -474,7 +474,7 @@ function SessionDetail({
       <AttributionBand attribution={session.attribution} />
 
       <div className="flex flex-wrap items-start gap-x-8 gap-y-2">
-        <dl className="grid min-w-0 flex-1 grid-cols-[7rem_1fr] gap-x-3 gap-y-1">
+        <dl className="grid min-w-0 flex-1 grid-cols-[7rem_minmax(0,1fr)] gap-x-3 gap-y-1">
           <dt className="text-muted-foreground">Folder</dt>
           <dd className="selectable truncate font-mono text-caption leading-5" title={session.workingDirectory}>
             {session.workingDirectory}

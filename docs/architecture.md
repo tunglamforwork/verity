@@ -910,7 +910,12 @@ solid.
     linked agent sessions with their attribution, captures over time,
     changed files and the diff. Watcher events only hint that a new
     capture is due; captures are the record.
-5.  **Verification:** checks, progress, logs, results.
+5.  **Verification:** the task's *Verification* tab: choose a profile
+    and where checks run (task worktree by default; the project folder
+    is marked as able to interfere with work in progress), approve any
+    new command with its exact program and arguments, then watch checks,
+    progress and live output. A finished run shows check results, never
+    a verdict. Profiles are edited on their own screen.
 6.  **Proof report:** criterion-by-criterion evidence.
 7.  **Settings:** verification profiles, process permissions, storage.
 
