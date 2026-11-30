@@ -190,6 +190,12 @@ fn error_codes_match_the_contract() {
         ApplicationError::ProfileNotFound(id),
         ApplicationError::Storage(StorageError::DuplicateProfile(String::new())),
         ApplicationError::Domain(DomainError::ApprovalOutdated(id)),
+        ApplicationError::RunNotFound(id),
+        ApplicationError::ApprovalRequired {
+            profile_id: id,
+            commands: vec![id],
+        },
+        ApplicationError::Elevated,
         ApplicationError::Git(GitError::WorktreeDirty(PathBuf::new())),
         ApplicationError::AgentNotDetected {
             agent_type: AgentType::ClaudeCode,

@@ -5,6 +5,7 @@ mod criterion;
 mod error;
 mod profile;
 mod project;
+mod run;
 mod session;
 mod task;
 mod worktree;
@@ -17,6 +18,10 @@ pub use profile::{
     VerificationProfile, command_hash,
 };
 pub use project::Project;
+pub use run::{
+    BUILTIN_ONLY, CheckCommand, CheckOutput, CheckResult, CheckStatus, IsolationMode, PlannedCheck,
+    RunStatus, VerificationCheck, VerificationRun,
+};
 pub use session::{AgentSession, AgentType, AttributionConfidence, SessionOrigin, SessionStatus};
 pub use task::{Task, TaskStatus};
 pub use worktree::TaskWorktree;

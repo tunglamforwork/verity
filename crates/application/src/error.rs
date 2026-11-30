@@ -25,6 +25,30 @@ pub enum ApplicationError {
     #[error("verification profile not found: {0}")]
     ProfileNotFound(Uuid),
 
+    #[error("verification run not found: {0}")]
+    RunNotFound(Uuid),
+
+    #[error("the task already has a verification run in progress ({0})")]
+    RunInProgress(Uuid),
+
+    #[error("verification run {0} has already finished")]
+    RunFinished(Uuid),
+
+    /// Profile commands that were never approved, or changed since.
+    #[error("{} command(s) of this profile need your approval before they can run", commands.len())]
+    ApprovalRequired {
+        profile_id: Uuid,
+        commands: Vec<Uuid>,
+    },
+
+    #[error(
+        "Verity is running as administrator. Checks never run elevated:          restart Verity without \"Run as administrator\""
+    )]
+    Elevated,
+
+    #[error(transparent)]
+    Path(#[from] verity_verification::PathError),
+
     #[error("task {0} already has a worktree")]
     WorktreeExists(Uuid),
 

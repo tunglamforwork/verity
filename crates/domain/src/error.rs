@@ -2,6 +2,7 @@ use thiserror::Error;
 use uuid::Uuid;
 
 use crate::profile::CheckKind;
+use crate::run::{CheckStatus, RunStatus};
 use crate::session::SessionStatus;
 use crate::task::TaskStatus;
 
@@ -136,4 +137,13 @@ pub enum DomainError {
 
     #[error("command {0} changed since it was shown; review it again before approving")]
     ApprovalOutdated(Uuid),
+
+    #[error("only an active or completed task can be verified, not a {0} one")]
+    TaskNotVerifiable(TaskStatus),
+
+    #[error("cannot move a verification run from {from} to {to}")]
+    InvalidRunTransition { from: RunStatus, to: RunStatus },
+
+    #[error("cannot move a verification check from {from} to {to}")]
+    InvalidCheckTransition { from: CheckStatus, to: CheckStatus },
 }

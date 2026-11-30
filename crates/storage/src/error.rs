@@ -23,6 +23,9 @@ pub enum StorageError {
     #[error("verification profile not found: {0}")]
     ProfileNotFound(uuid::Uuid),
 
+    #[error("verification run not found: {0}")]
+    RunNotFound(uuid::Uuid),
+
     #[error("task not found: {0}")]
     TaskNotFound(uuid::Uuid),
 
