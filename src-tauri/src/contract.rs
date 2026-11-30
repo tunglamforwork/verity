@@ -27,7 +27,10 @@ use crate::ipc::{
     ChangeSetDto, ChangedFileDto, SessionCandidateDto, SessionDto, SessionOriginDto,
     StartSessionRequest, StopSessionRequest, StoppedSessionDto,
 };
-use verity_domain::{AgentType, AttributionConfidence, ChangeKind, SessionStatus};
+use verity_domain::{
+    AgentType, AttributionConfidence, ChangeKind, CheckKind, CheckStatus, IsolationMode, RunStatus,
+    SessionStatus,
+};
 
 fn fixture(name: &str) -> Value {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -230,7 +233,11 @@ fn registered_commands_match_the_contract() {
     let registered: BTreeSet<String> = lib
         .lines()
         .filter_map(|line| line.trim().strip_prefix("ipc::"))
-        .map(|name| name.trim_end_matches(',').to_owned())
+        // `ipc::verification::verification_start` registers `verification_start`.
+        .map(|path| {
+            let path = path.trim_end_matches(',');
+            path.rsplit("::").next().unwrap_or(path).to_owned()
+        })
         .collect();
 
     assert!(!registered.is_empty(), "found no registered commands");
@@ -269,9 +276,6 @@ fn worktree_dtos_match_the_fixtures() {
 #[test]
 fn event_payloads_and_names_match_the_fixture() {
     let fx = fixture("events.json");
-    let names: BTreeSet<String> = EVENTS.iter().map(|s| (*s).to_owned()).collect();
-    assert_eq!(names, string_set(&fx["names"]));
-
     let event = ChangesDetectedEvent {
         project_id: verity().id,
         root: r"C:\repos\verity".into(),
@@ -384,4 +388,267 @@ fn session_request_fixtures_are_accepted() {
 
     let stop: StopSessionRequest = parse(&fx["stopRequest"]);
     assert_eq!(stop.status, Some(SessionStatus::Failed));
+}
+
+// ---------------------------------------------------------------------------
+// Verification
+// ---------------------------------------------------------------------------
+
+const RUN_ID: &str = "a11e0000-0000-4000-8000-000000000001";
+const CHECK_ID: &str = "c4ec0000-0000-4000-8000-000000000002";
+const WORKTREE: &str = r"C:\Users\me\AppData\Local\Verity\worktrees\7d0f9a521a64";
+const TEST_HASH: &str = "5d41402abc4b2a76b9719d911017c5925d41402abc4b2a76b9719d911017c592";
+
+#[test]
+fn profile_dtos_match_the_fixtures() {
+    use crate::ipc::verification::{
+        ApproveProfileRequest, CommandInput, CreateProfileRequest, ProfileCommandDto, ProfileDto,
+        SuggestionDto, UpdateProfileRequest,
+    };
+    let fx = fixture("verification.json");
+
+    let profile = ProfileDto {
+        id: uuid("9f0f11e0-0000-4000-8000-000000000001"),
+        project_id: verity().id,
+        name: "Default (pnpm)".into(),
+        commands: vec![
+            ProfileCommandDto {
+                id: uuid("c0aa0000-0000-4000-8000-000000000001"),
+                name: "pnpm test".into(),
+                kind: CheckKind::Test,
+                program: "pnpm".into(),
+                args: vec!["run".into(), "test".into(), "--".into(), "a b".into()],
+                working_dir: None,
+                timeout_secs: 1800,
+                hash: TEST_HASH.into(),
+                approved: true,
+                approved_at: Some("2026-11-29T08:00:00+00:00".into()),
+            },
+            ProfileCommandDto {
+                id: uuid("c0aa0000-0000-4000-8000-000000000002"),
+                name: "Web lint".into(),
+                kind: CheckKind::Lint,
+                program: r"node_modules\.bin\eslint.cmd".into(),
+                args: vec![".".into()],
+                working_dir: Some("packages/web".into()),
+                timeout_secs: 600,
+                hash: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855".into(),
+                approved: false,
+                approved_at: None,
+            },
+        ],
+        created_at: "2026-11-29T07:55:00+00:00".into(),
+        updated_at: "2026-11-29T08:00:00+00:00".into(),
+    };
+    assert_eq!(to_json(profile), fx["profile"]);
+
+    let suggestion = SuggestionDto {
+        name: "Default (pnpm + cargo)".into(),
+        sources: vec!["package.json scripts (pnpm)".into(), "Cargo.toml".into()],
+        commands: vec![CommandInput {
+            id: None,
+            name: "cargo check".into(),
+            kind: CheckKind::Typecheck,
+            program: "cargo".into(),
+            args: vec!["check".into(), "--workspace".into(), "--all-targets".into()],
+            working_dir: None,
+            timeout_secs: 1800,
+        }],
+    };
+    assert_eq!(to_json(suggestion), fx["suggestion"]);
+
+    let create: CreateProfileRequest = parse(&fx["createRequest"]);
+    assert_eq!(create.commands[0].kind, CheckKind::Test);
+    assert!(create.commands[0].id.is_none());
+    let update: UpdateProfileRequest = parse(&fx["updateRequest"]);
+    assert!(update.commands[0].id.is_some() && update.commands[1].id.is_none());
+    assert_eq!(
+        update.commands[1].working_dir.as_deref(),
+        Some("packages/web")
+    );
+    let approve: ApproveProfileRequest = parse(&fx["approveRequest"]);
+    assert_eq!(approve.approvals.len(), 1);
+}
+
+#[test]
+fn run_dtos_match_the_fixtures() {
+    use crate::ipc::verification::{
+        CheckCommandDto, CheckDto, CheckOutputDto, RunDto, StartVerificationRequest,
+        StartVerificationResponse,
+    };
+    let fx = fixture("verification.json");
+
+    let run = RunDto {
+        id: uuid(RUN_ID),
+        task_id: uuid(TASK_ID),
+        profile_id: Some(uuid("9f0f11e0-0000-4000-8000-000000000001")),
+        profile_name: "Default (pnpm)".into(),
+        isolation_mode: IsolationMode::Worktree,
+        working_directory: WORKTREE.into(),
+        status: RunStatus::Running,
+        error: None,
+        created_at: "2026-11-29T09:00:00+00:00".into(),
+        started_at: Some("2026-11-29T09:00:01+00:00".into()),
+        finished_at: None,
+        checks: vec![
+            CheckDto {
+                id: uuid("c4ec0000-0000-4000-8000-000000000001"),
+                position: 0,
+                name: "Git diff".into(),
+                kind: CheckKind::GitDiff,
+                command: None,
+                status: CheckStatus::Passed,
+                exit_code: None,
+                message: Some("2 file(s) changed, +12 −3 against baseline 08b4f15c0f".into()),
+                output: Some(CheckOutputDto {
+                    stdout: "diff --git a/src/login.rs b/src/login.rs\n".into(),
+                    stderr: String::new(),
+                    stdout_bytes: 41,
+                    stderr_bytes: 0,
+                    truncated: false,
+                }),
+                started_at: Some("2026-11-29T09:00:01+00:00".into()),
+                finished_at: Some("2026-11-29T09:00:02+00:00".into()),
+            },
+            CheckDto {
+                id: uuid(CHECK_ID),
+                position: 1,
+                name: "pnpm test".into(),
+                kind: CheckKind::Test,
+                command: Some(CheckCommandDto {
+                    program: "pnpm".into(),
+                    args: vec!["run".into(), "test".into(), "--".into(), "a b".into()],
+                    working_dir: WORKTREE.into(),
+                    timeout_secs: 1800,
+                    hash: TEST_HASH.into(),
+                }),
+                status: CheckStatus::TimedOut,
+                exit_code: None,
+                message: Some("timed out after 1800 s; the process tree was ended".into()),
+                output: None,
+                started_at: Some("2026-11-29T09:00:02+00:00".into()),
+                finished_at: None,
+            },
+        ],
+    };
+    assert_eq!(to_json(run), fx["run"]);
+
+    let response = StartVerificationResponse {
+        verification_run_id: uuid(RUN_ID),
+        status: RunStatus::Queued,
+    };
+    assert_eq!(to_json(response), fx["startResponse"]);
+
+    let with: StartVerificationRequest = parse(&fx["startRequest"]);
+    assert_eq!(with.isolation_mode, IsolationMode::Worktree);
+    assert!(with.profile_id.is_some());
+    let without: StartVerificationRequest = parse(&fx["startRequestWithoutProfile"]);
+    assert_eq!(without.isolation_mode, IsolationMode::CurrentDirectory);
+    assert!(without.profile_id.is_none());
+}
+
+#[test]
+fn verification_events_match_the_fixture() {
+    use crate::events::{
+        CheckCompletedEvent, CheckStartedEvent, LogChunkDto, StreamDto, VERIFICATION_EVENTS,
+        VerificationCompletedEvent, VerificationFailedEvent, VerificationLogEvent,
+        VerificationProgressEvent, VerificationStartedEvent,
+    };
+    let fx = fixture("events.json");
+    let names: BTreeSet<String> = EVENTS
+        .iter()
+        .chain(VERIFICATION_EVENTS.iter())
+        .map(|s| (*s).to_owned())
+        .collect();
+    assert_eq!(names, string_set(&fx["names"]));
+
+    let (run, task, check) = (uuid(RUN_ID), uuid(TASK_ID), uuid(CHECK_ID));
+    assert_eq!(
+        to_json(VerificationStartedEvent {
+            verification_run_id: run,
+            task_id: task
+        }),
+        fx["verificationStarted"]
+    );
+    assert_eq!(
+        to_json(VerificationProgressEvent {
+            verification_run_id: run,
+            current_step: "pnpm test".into(),
+            completed_steps: 3,
+            total_steps: 5,
+        }),
+        fx["verificationProgress"]
+    );
+    assert_eq!(
+        to_json(CheckStartedEvent {
+            verification_run_id: run,
+            check_id: check,
+            name: "pnpm test".into(),
+        }),
+        fx["checkStarted"]
+    );
+    assert_eq!(
+        to_json(CheckCompletedEvent {
+            verification_run_id: run,
+            check_id: check,
+            name: "pnpm test".into(),
+            status: CheckStatus::Failed,
+            exit_code: Some(1),
+            message: Some("exited with code 1".into()),
+        }),
+        fx["checkCompleted"]
+    );
+    assert_eq!(
+        to_json(VerificationLogEvent {
+            verification_run_id: run,
+            chunks: vec![
+                LogChunkDto {
+                    check_id: check,
+                    stream: StreamDto::Stdout,
+                    text: "✓ login works\n".into(),
+                },
+                LogChunkDto {
+                    check_id: check,
+                    stream: StreamDto::Stderr,
+                    text: "warning: deprecated\n".into(),
+                },
+            ],
+        }),
+        fx["verificationLog"]
+    );
+    assert_eq!(
+        to_json(VerificationCompletedEvent {
+            verification_run_id: run,
+            task_id: task,
+            status: RunStatus::Cancelled,
+            passed: 2,
+            failed: 1,
+            timed_out: 0,
+            skipped: 1,
+            cancelled: 1,
+        }),
+        fx["verificationCompleted"]
+    );
+    assert_eq!(
+        to_json(VerificationFailedEvent {
+            verification_run_id: run,
+            task_id: task,
+            error: r"the checkout C:\repos\gone no longer exists".into(),
+        }),
+        fx["verificationFailed"]
+    );
+}
+
+#[test]
+fn approval_required_errors_name_the_commands() {
+    let (profile, command) = (Uuid::nil(), uuid(CHECK_ID));
+    let err = IpcError::from(ApplicationError::ApprovalRequired {
+        profile_id: profile,
+        commands: vec![command],
+    });
+    assert_eq!(err.code, "approval_required");
+    assert_eq!(
+        err.details,
+        Some(json!({ "profileId": profile, "commandIds": [command] }))
+    );
 }

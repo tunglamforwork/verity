@@ -1,0 +1,161 @@
+{
+  "profile": {
+    "id": "9f0f11e0-0000-4000-8000-000000000001",
+    "projectId": "0b6f3a0e-5a41-4f0e-9d58-6a3f6f1f2a10",
+    "name": "Default (pnpm)",
+    "commands": [
+      {
+        "id": "c0aa0000-0000-4000-8000-000000000001",
+        "name": "pnpm test",
+        "kind": "test",
+        "program": "pnpm",
+        "args": ["run", "test", "--", "a b"],
+        "workingDir": null,
+        "timeoutSecs": 1800,
+        "hash": "5d41402abc4b2a76b9719d911017c5925d41402abc4b2a76b9719d911017c592",
+        "approved": true,
+        "approvedAt": "2026-11-29T08:00:00+00:00"
+      },
+      {
+        "id": "c0aa0000-0000-4000-8000-000000000002",
+        "name": "Web lint",
+        "kind": "lint",
+        "program": "node_modules\\.bin\\eslint.cmd",
+        "args": ["."],
+        "workingDir": "packages/web",
+        "timeoutSecs": 600,
+        "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "approved": false,
+        "approvedAt": null
+      }
+    ],
+    "createdAt": "2026-11-29T07:55:00+00:00",
+    "updatedAt": "2026-11-29T08:00:00+00:00"
+  },
+  "createRequest": {
+    "projectId": "0b6f3a0e-5a41-4f0e-9d58-6a3f6f1f2a10",
+    "name": "Default (pnpm)",
+    "commands": [
+      {
+        "name": "pnpm test",
+        "kind": "test",
+        "program": "pnpm",
+        "args": ["run", "test"],
+        "workingDir": null,
+        "timeoutSecs": 1800
+      }
+    ]
+  },
+  "updateRequest": {
+    "profileId": "9f0f11e0-0000-4000-8000-000000000001",
+    "name": "Default",
+    "commands": [
+      {
+        "id": "c0aa0000-0000-4000-8000-000000000001",
+        "name": "pnpm test",
+        "kind": "test",
+        "program": "pnpm",
+        "args": ["run", "test"],
+        "workingDir": null,
+        "timeoutSecs": 1800
+      },
+      {
+        "name": "Build",
+        "kind": "build",
+        "program": "pnpm",
+        "args": ["run", "build"],
+        "workingDir": "packages/web",
+        "timeoutSecs": 1800
+      }
+    ]
+  },
+  "approveRequest": {
+    "profileId": "9f0f11e0-0000-4000-8000-000000000001",
+    "approvals": [
+      {
+        "commandId": "c0aa0000-0000-4000-8000-000000000002",
+        "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    ]
+  },
+  "suggestion": {
+    "name": "Default (pnpm + cargo)",
+    "sources": ["package.json scripts (pnpm)", "Cargo.toml"],
+    "commands": [
+      {
+        "name": "cargo check",
+        "kind": "typecheck",
+        "program": "cargo",
+        "args": ["check", "--workspace", "--all-targets"],
+        "workingDir": null,
+        "timeoutSecs": 1800
+      }
+    ]
+  },
+  "startRequest": {
+    "taskId": "7d0f9a52-1a64-4c7e-8d0f-2f6a3b9c4e01",
+    "profileId": "9f0f11e0-0000-4000-8000-000000000001",
+    "isolationMode": "worktree"
+  },
+  "startRequestWithoutProfile": {
+    "taskId": "7d0f9a52-1a64-4c7e-8d0f-2f6a3b9c4e01",
+    "isolationMode": "current_directory"
+  },
+  "startResponse": {
+    "verificationRunId": "a11e0000-0000-4000-8000-000000000001",
+    "status": "queued"
+  },
+  "run": {
+    "id": "a11e0000-0000-4000-8000-000000000001",
+    "taskId": "7d0f9a52-1a64-4c7e-8d0f-2f6a3b9c4e01",
+    "profileId": "9f0f11e0-0000-4000-8000-000000000001",
+    "profileName": "Default (pnpm)",
+    "isolationMode": "worktree",
+    "workingDirectory": "C:\\Users\\me\\AppData\\Local\\Verity\\worktrees\\7d0f9a521a64",
+    "status": "running",
+    "error": null,
+    "createdAt": "2026-11-29T09:00:00+00:00",
+    "startedAt": "2026-11-29T09:00:01+00:00",
+    "finishedAt": null,
+    "checks": [
+      {
+        "id": "c4ec0000-0000-4000-8000-000000000001",
+        "position": 0,
+        "name": "Git diff",
+        "kind": "git_diff",
+        "command": null,
+        "status": "passed",
+        "exitCode": null,
+        "message": "2 file(s) changed, +12 −3 against baseline 08b4f15c0f",
+        "output": {
+          "stdout": "diff --git a/src/login.rs b/src/login.rs\n",
+          "stderr": "",
+          "stdoutBytes": 41,
+          "stderrBytes": 0,
+          "truncated": false
+        },
+        "startedAt": "2026-11-29T09:00:01+00:00",
+        "finishedAt": "2026-11-29T09:00:02+00:00"
+      },
+      {
+        "id": "c4ec0000-0000-4000-8000-000000000002",
+        "position": 1,
+        "name": "pnpm test",
+        "kind": "test",
+        "command": {
+          "program": "pnpm",
+          "args": ["run", "test", "--", "a b"],
+          "workingDir": "C:\\Users\\me\\AppData\\Local\\Verity\\worktrees\\7d0f9a521a64",
+          "timeoutSecs": 1800,
+          "hash": "5d41402abc4b2a76b9719d911017c5925d41402abc4b2a76b9719d911017c592"
+        },
+        "status": "timed_out",
+        "exitCode": null,
+        "message": "timed out after 1800 s; the process tree was ended",
+        "output": null,
+        "startedAt": "2026-11-29T09:00:02+00:00",
+        "finishedAt": null
+      }
+    ]
+  }
+}

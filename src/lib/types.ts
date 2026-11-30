@@ -131,7 +131,17 @@ export interface RemoveWorktreeRequest {
 }
 
 /** Events the backend emits (see `src-tauri/src/watch.rs`). */
-export const EVENTS = ["project:changes_detected", "agent:session_updated"] as const;
+export const EVENTS = [
+  "project:changes_detected",
+  "agent:session_updated",
+  "verification:started",
+  "verification:progress",
+  "verification:check_started",
+  "verification:check_completed",
+  "verification:log",
+  "verification:completed",
+  "verification:failed",
+] as const;
 
 export type EventName = (typeof EVENTS)[number];
 
@@ -316,6 +326,242 @@ export const COMMANDS = [
   "change_set_capture",
   "change_set_list",
   "change_set_diff",
+  "profile_list",
+  "profile_create",
+  "profile_update",
+  "profile_delete",
+  "profile_approve",
+  "profile_suggest",
+  "verification_start",
+  "verification_cancel",
+  "verification_get",
+  "verification_list",
 ] as const;
 
 export type Command = (typeof COMMANDS)[number];
+
+// ---------------------------------------------------------------------------
+// Verification profiles and runs
+// ---------------------------------------------------------------------------
+
+/** Built-in Git checks first, then profile commands; plans run them in this order. */
+export const CHECK_KINDS = [
+  "git_diff",
+  "changed_files",
+  "typecheck",
+  "lint",
+  "test",
+  "build",
+  "custom",
+] as const;
+export const RUN_STATUSES = ["queued", "running", "completed", "failed", "cancelled"] as const;
+export const CHECK_STATUSES = [
+  "queued",
+  "running",
+  "passed",
+  "failed",
+  "skipped",
+  "timed_out",
+  "cancelled",
+] as const;
+export const ISOLATION_MODES = ["worktree", "current_directory"] as const;
+export const STREAMS = ["stdout", "stderr"] as const;
+
+export type CheckKind = (typeof CHECK_KINDS)[number];
+/** What a profile command can be; the Git kinds are built in. */
+export type CommandKind = Exclude<CheckKind, "git_diff" | "changed_files">;
+export type RunStatus = (typeof RUN_STATUSES)[number];
+export type CheckStatus = (typeof CHECK_STATUSES)[number];
+/**
+ * `worktree`: the task's Git worktree (keeps checks off your checkout; not a
+ * sandbox). `current_directory`: the project checkout, where checks can
+ * interfere with work in progress.
+ */
+export type IsolationMode = (typeof ISOLATION_MODES)[number];
+export type OutputStream = (typeof STREAMS)[number];
+
+/** A command as the editor sends it. `id` keeps an existing command (and its approval, if unchanged). */
+export interface CommandInput {
+  id?: string;
+  name: string;
+  kind: CommandKind;
+  /** A name on PATH, an absolute path, or a path relative to the working directory. */
+  program: string;
+  args: string[];
+  /** Relative to the checkout; `null` is its top level. */
+  workingDir: string | null;
+  timeoutSecs: number;
+}
+
+export interface ProfileCommandDto {
+  id: string;
+  name: string;
+  kind: CommandKind;
+  program: string;
+  args: string[];
+  workingDir: string | null;
+  timeoutSecs: number;
+  /** What approval binds to; send it back with the approval. */
+  hash: string;
+  /** Approved as it stands now. */
+  approved: boolean;
+  approvedAt: string | null;
+}
+
+export interface ProfileDto {
+  id: string;
+  projectId: string;
+  name: string;
+  commands: ProfileCommandDto[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateProfileRequest {
+  projectId: string;
+  name: string;
+  commands: CommandInput[];
+}
+
+/** Full replacement of a profile's name and commands. */
+export interface UpdateProfileRequest {
+  profileId: string;
+  name: string;
+  commands: CommandInput[];
+}
+
+export interface CommandApproval {
+  commandId: string;
+  /** The hash shown next to the exact program and arguments. */
+  hash: string;
+}
+
+export interface ApproveProfileRequest {
+  profileId: string;
+  approvals: CommandApproval[];
+}
+
+/** Commands proposed from the repository's manifests; nothing was run to find them. */
+export interface SuggestionDto {
+  name: string;
+  sources: string[];
+  commands: CommandInput[];
+}
+
+export interface StartVerificationRequest {
+  taskId: string;
+  /** Without one, only the built-in Git checks run. */
+  profileId?: string;
+  isolationMode: IsolationMode;
+}
+
+export interface StartVerificationResponse {
+  verificationRunId: string;
+  status: RunStatus;
+}
+
+/** The exact command a check ran. */
+export interface CheckCommandDto {
+  program: string;
+  args: string[];
+  /** Absolute. */
+  workingDir: string;
+  timeoutSecs: number;
+  hash: string;
+}
+
+export interface CheckOutputDto {
+  stdout: string;
+  stderr: string;
+  stdoutBytes: number;
+  stderrBytes: number;
+  /** Bytes were dropped from the middle; a marker line says where. */
+  truncated: boolean;
+}
+
+export interface CheckDto {
+  id: string;
+  position: number;
+  name: string;
+  kind: CheckKind;
+  /** `null` for the built-in Git checks. */
+  command: CheckCommandDto | null;
+  status: CheckStatus;
+  exitCode: number | null;
+  message: string | null;
+  /** Retained output; `null` in run lists. */
+  output: CheckOutputDto | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+}
+
+export interface RunDto {
+  id: string;
+  taskId: string;
+  profileId: string | null;
+  profileName: string;
+  isolationMode: IsolationMode;
+  workingDirectory: string;
+  status: RunStatus;
+  error: string | null;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+  checks: CheckDto[];
+}
+
+export interface VerificationStartedEvent {
+  verificationRunId: string;
+  taskId: string;
+}
+
+export interface VerificationProgressEvent {
+  verificationRunId: string;
+  currentStep: string;
+  completedSteps: number;
+  totalSteps: number;
+}
+
+export interface CheckStartedEvent {
+  verificationRunId: string;
+  checkId: string;
+  name: string;
+}
+
+export interface CheckCompletedEvent {
+  verificationRunId: string;
+  checkId: string;
+  name: string;
+  status: CheckStatus;
+  exitCode: number | null;
+  message: string | null;
+}
+
+export interface LogChunkDto {
+  checkId: string;
+  stream: OutputStream;
+  text: string;
+}
+
+/** Batched live output (about every 100 ms); each check streams at most 2 MiB live. */
+export interface VerificationLogEvent {
+  verificationRunId: string;
+  chunks: LogChunkDto[];
+}
+
+export interface VerificationCompletedEvent {
+  verificationRunId: string;
+  taskId: string;
+  status: RunStatus;
+  passed: number;
+  failed: number;
+  timedOut: number;
+  skipped: number;
+  cancelled: number;
+}
+
+export interface VerificationFailedEvent {
+  verificationRunId: string;
+  taskId: string;
+  error: string;
+}

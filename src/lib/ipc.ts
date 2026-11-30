@@ -2,6 +2,21 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
   ERROR_CODES,
+  type ApproveProfileRequest,
+  type CheckCompletedEvent,
+  type CheckStartedEvent,
+  type CreateProfileRequest,
+  type ProfileDto,
+  type RunDto,
+  type StartVerificationRequest,
+  type StartVerificationResponse,
+  type SuggestionDto,
+  type UpdateProfileRequest,
+  type VerificationCompletedEvent,
+  type VerificationFailedEvent,
+  type VerificationLogEvent,
+  type VerificationProgressEvent,
+  type VerificationStartedEvent,
   type ChangeSetDto,
   type ChangesDetectedEvent,
   type Command,
@@ -107,6 +122,20 @@ export const events = {
     listen<ChangesDetectedEvent>("project:changes_detected", (e) => handler(e.payload)),
   onSessionUpdated: (handler: (event: SessionUpdatedEvent) => void): Promise<UnlistenFn> =>
     listen<SessionUpdatedEvent>("agent:session_updated", (e) => handler(e.payload)),
+  onVerificationStarted: (handler: (event: VerificationStartedEvent) => void): Promise<UnlistenFn> =>
+    listen<VerificationStartedEvent>("verification:started", (e) => handler(e.payload)),
+  onVerificationProgress: (handler: (event: VerificationProgressEvent) => void): Promise<UnlistenFn> =>
+    listen<VerificationProgressEvent>("verification:progress", (e) => handler(e.payload)),
+  onCheckStarted: (handler: (event: CheckStartedEvent) => void): Promise<UnlistenFn> =>
+    listen<CheckStartedEvent>("verification:check_started", (e) => handler(e.payload)),
+  onCheckCompleted: (handler: (event: CheckCompletedEvent) => void): Promise<UnlistenFn> =>
+    listen<CheckCompletedEvent>("verification:check_completed", (e) => handler(e.payload)),
+  onVerificationLog: (handler: (event: VerificationLogEvent) => void): Promise<UnlistenFn> =>
+    listen<VerificationLogEvent>("verification:log", (e) => handler(e.payload)),
+  onVerificationCompleted: (handler: (event: VerificationCompletedEvent) => void): Promise<UnlistenFn> =>
+    listen<VerificationCompletedEvent>("verification:completed", (e) => handler(e.payload)),
+  onVerificationFailed: (handler: (event: VerificationFailedEvent) => void): Promise<UnlistenFn> =>
+    listen<VerificationFailedEvent>("verification:failed", (e) => handler(e.payload)),
 };
 
 /** One typed function per backend command. Components never call `invoke`. */
@@ -145,4 +174,25 @@ export const ipc = {
     call<ChangeSetDto[]>("change_set_list", { sessionId }),
   /** Unified patch text. */
   changeSetDiff: (changeSetId: string) => call<string>("change_set_diff", { changeSetId }),
+
+  listProfiles: (projectId: string) => call<ProfileDto[]>("profile_list", { projectId }),
+  /** New commands start unapproved. */
+  createProfile: (payload: CreateProfileRequest) => call<ProfileDto>("profile_create", { payload }),
+  /** An edited command keeps its approval only if its program, arguments and folder are unchanged. */
+  updateProfile: (payload: UpdateProfileRequest) => call<ProfileDto>("profile_update", { payload }),
+  deleteProfile: (profileId: string) => call<void>("profile_delete", { profileId }),
+  /** Fails with `approval_outdated`, approving nothing, if any command changed since it was shown. */
+  approveProfile: (payload: ApproveProfileRequest) =>
+    call<ProfileDto>("profile_approve", { payload }),
+  /** Reads package.json and Cargo.toml; runs nothing, saves nothing. */
+  suggestProfile: (projectId: string) => call<SuggestionDto>("profile_suggest", { projectId }),
+
+  /** Queues a run and returns at once; follow it with the `verification:*` events. */
+  startVerification: (payload: StartVerificationRequest) =>
+    call<StartVerificationResponse>("verification_start", { payload }),
+  cancelVerification: (runId: string) => call<void>("verification_cancel", { runId }),
+  /** A run with its checks and their saved output. */
+  getVerification: (runId: string) => call<RunDto>("verification_get", { runId }),
+  /** A task's runs, newest first, without check output. */
+  listVerifications: (taskId: string) => call<RunDto[]>("verification_list", { taskId }),
 };

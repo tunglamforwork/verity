@@ -25,6 +25,9 @@ use verity_storage::StorageError;
 
 use crate::{events, watch};
 
+pub mod verification;
+pub use verification::{Profiles, Verifications};
+
 pub type Projects = ProjectService<GitCli>;
 pub type Tasks = TaskService<GitCli>;
 pub type Worktrees = WorktreeService<GitCli>;

@@ -5,10 +5,16 @@ import errorFixture from "../../contract/error.json";
 import sessionFixture from "../../contract/session.json";
 import eventsFixture from "../../contract/events.json";
 import taskFixture from "../../contract/task.json";
+import verificationFixture from "../../contract/verification.json";
 import {
   AGENT_TYPES,
   ATTRIBUTIONS,
   CHANGE_KINDS,
+  CHECK_KINDS,
+  CHECK_STATUSES,
+  ISOLATION_MODES,
+  RUN_STATUSES,
+  STREAMS,
   COMMANDS,
   CRITERION_STATUSES,
   ERROR_CODES,
@@ -66,5 +72,33 @@ describe("IPC contract", () => {
     for (const c of [...createRequest.criteria, ...updateRequest.criteria]) {
       expect(VERIFICATION_METHODS).toContain(c.verificationMethod);
     }
+  });
+});
+
+describe("IPC contract: verification", () => {
+  const vfx = verificationFixture;
+
+  it("only uses known enum values in the verification fixtures", () => {
+    const commandKinds = CHECK_KINDS.filter((k) => k !== "git_diff" && k !== "changed_files");
+    for (const c of [
+      ...vfx.profile.commands,
+      ...vfx.createRequest.commands,
+      ...vfx.updateRequest.commands,
+      ...vfx.suggestion.commands,
+    ]) {
+      expect(commandKinds).toContain(c.kind);
+    }
+    expect(ISOLATION_MODES).toContain(vfx.startRequest.isolationMode);
+    expect(ISOLATION_MODES).toContain(vfx.startRequestWithoutProfile.isolationMode);
+    expect(ISOLATION_MODES).toContain(vfx.run.isolationMode);
+    expect(RUN_STATUSES).toContain(vfx.startResponse.status);
+    expect(RUN_STATUSES).toContain(vfx.run.status);
+    for (const c of vfx.run.checks) {
+      expect(CHECK_KINDS).toContain(c.kind);
+      expect(CHECK_STATUSES).toContain(c.status);
+    }
+    expect(CHECK_STATUSES).toContain(eventsFixture.checkCompleted.status);
+    expect(RUN_STATUSES).toContain(eventsFixture.verificationCompleted.status);
+    for (const c of eventsFixture.verificationLog.chunks) expect(STREAMS).toContain(c.stream);
   });
 });

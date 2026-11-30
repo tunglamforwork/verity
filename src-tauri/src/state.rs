@@ -1,16 +1,19 @@
 //! Application state: the database and the use-case handles built on it.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use tauri::{App, Manager};
 use verity_agents::Agents;
+use verity_application::VerificationEvents;
 use verity_git::GitCli;
+use verity_process_runner::ProcessRunner;
 use verity_storage::{
-    ChangeSetRepository, Database, ProjectRepository, SessionRepository, StorageError,
-    TaskRepository, WorktreeRepository,
+    ChangeSetRepository, Database, ProfileRepository, ProjectRepository, RunRepository,
+    SessionRepository, StorageError, TaskRepository, WorktreeRepository,
 };
 
-use crate::ipc::{AgentSessions, Projects, Sessions, Tasks, Worktrees};
+use crate::ipc::{AgentSessions, Profiles, Projects, Sessions, Tasks, Verifications, Worktrees};
 
 /// Use-case handles shared by every command. Each is registered separately so
 /// a command asks Tauri for only the service it needs.
@@ -20,12 +23,18 @@ pub struct Services {
     worktrees: Worktrees,
     sessions: Sessions,
     agents: AgentSessions,
+    profiles: Profiles,
+    verifications: Verifications,
 }
 
 impl Services {
     /// Open (creating and migrating if needed) `<dir>/verity.db` and build the
-    /// services on it. Task worktrees live in `<dir>/worktrees`.
-    pub async fn open(dir: &Path) -> Result<Self, StorageError> {
+    /// services on it. Task worktrees live in `<dir>/worktrees`. Run
+    /// progress goes to `events`.
+    pub async fn open(
+        dir: &Path,
+        events: Arc<dyn VerificationEvents>,
+    ) -> Result<Self, StorageError> {
         let db_path = dir.join("verity.db");
         let db = Database::open(&db_path).await?;
         tracing::info!(path = %db_path.display(), "database ready");
@@ -53,6 +62,18 @@ impl Services {
             ),
             agents: AgentSessions::new(sessions.clone(), Agents::for_current_user()),
             sessions,
+            profiles: Profiles::new(ProfileRepository::new(&db), ProjectRepository::new(&db)),
+            // The runner refuses to start anything while Verity is elevated.
+            verifications: Verifications::new(
+                RunRepository::new(&db),
+                ProfileRepository::new(&db),
+                TaskRepository::new(&db),
+                ProjectRepository::new(&db),
+                WorktreeRepository::new(&db),
+                GitCli::new(),
+                ProcessRunner::new(),
+                events,
+            ),
         })
     }
 
@@ -62,5 +83,7 @@ impl Services {
         app.manage(self.worktrees);
         app.manage(self.sessions);
         app.manage(self.agents);
+        app.manage(self.profiles);
+        app.manage(self.verifications);
     }
 }

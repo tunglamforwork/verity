@@ -36,6 +36,16 @@ pub fn run() {
             ipc::change_set_capture,
             ipc::change_set_list,
             ipc::change_set_diff,
+            ipc::verification::profile_list,
+            ipc::verification::profile_create,
+            ipc::verification::profile_update,
+            ipc::verification::profile_delete,
+            ipc::verification::profile_approve,
+            ipc::verification::profile_suggest,
+            ipc::verification::verification_start,
+            ipc::verification::verification_cancel,
+            ipc::verification::verification_get,
+            ipc::verification::verification_list,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
