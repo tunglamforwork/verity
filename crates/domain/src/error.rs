@@ -1,6 +1,7 @@
 use thiserror::Error;
 use uuid::Uuid;
 
+use crate::profile::CheckKind;
 use crate::session::SessionStatus;
 use crate::task::TaskStatus;
 
@@ -89,4 +90,50 @@ pub enum DomainError {
 
     #[error("worktree branch must not be empty")]
     EmptyWorktreeBranch,
+
+    #[error("profile name must not be empty")]
+    EmptyProfileName,
+
+    #[error("profile name must be at most {max} characters")]
+    ProfileNameTooLong { max: usize },
+
+    #[error("a profile can have at most {max} commands")]
+    TooManyCommands { max: usize },
+
+    #[error("command name must not be empty")]
+    EmptyCommandName,
+
+    #[error("command name must be at most {max} characters")]
+    CommandNameTooLong { max: usize },
+
+    #[error("{0} checks are built in and cannot be a profile command")]
+    BuiltinCheckKind(CheckKind),
+
+    #[error("command program must not be empty")]
+    EmptyProgram,
+
+    #[error(
+        "invalid program {0:?}: use a name on PATH, an absolute path, or a relative path that stays inside the checkout"
+    )]
+    InvalidProgram(String),
+
+    #[error("a command can have at most {max} arguments")]
+    TooManyArguments { max: usize },
+
+    #[error("argument {index} is too long or contains a line break or control character")]
+    InvalidArgument { index: usize },
+
+    #[error(
+        "invalid working directory {0:?}: use a relative path inside the checkout, without `..`"
+    )]
+    InvalidWorkingDirectory(String),
+
+    #[error("timeout must be between {min} and {max} seconds")]
+    InvalidTimeout { min: u32, max: u32 },
+
+    #[error("command {0} does not belong to this profile")]
+    CommandNotFound(Uuid),
+
+    #[error("command {0} changed since it was shown; review it again before approving")]
+    ApprovalOutdated(Uuid),
 }

@@ -11,6 +11,7 @@ verity-domain.workspace = true
 verity-storage.workspace = true
 verity-git.workspace = true
 verity-agents.workspace = true
+verity-verification.workspace = true
 thiserror.workspace = true
 uuid.workspace = true
 tracing.workspace = true

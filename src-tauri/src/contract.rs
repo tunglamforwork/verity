@@ -187,6 +187,9 @@ fn error_codes_match_the_contract() {
         ApplicationError::SessionNotFound(id),
         ApplicationError::ChangeSetNotFound(id),
         ApplicationError::WorktreeNotFound(id),
+        ApplicationError::ProfileNotFound(id),
+        ApplicationError::Storage(StorageError::DuplicateProfile(String::new())),
+        ApplicationError::Domain(DomainError::ApprovalOutdated(id)),
         ApplicationError::Git(GitError::WorktreeDirty(PathBuf::new())),
         ApplicationError::AgentNotDetected {
             agent_type: AgentType::ClaudeCode,

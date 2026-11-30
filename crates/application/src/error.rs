@@ -22,6 +22,9 @@ pub enum ApplicationError {
     #[error("change set not found: {0}")]
     ChangeSetNotFound(Uuid),
 
+    #[error("verification profile not found: {0}")]
+    ProfileNotFound(Uuid),
+
     #[error("task {0} already has a worktree")]
     WorktreeExists(Uuid),
 
@@ -39,6 +42,10 @@ pub enum ApplicationError {
     /// A directory that is not inside the task's registered repository.
     #[error("not inside the task's project repository or its worktree: {}", .0.display())]
     OutsideProject(PathBuf),
+
+    /// A failure with no domain meaning (a background task panicked).
+    #[error("{0}")]
+    Internal(String),
 
     #[error(transparent)]
     Domain(#[from] DomainError),

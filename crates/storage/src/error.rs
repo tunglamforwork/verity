@@ -17,6 +17,12 @@ pub enum StorageError {
     #[error("a project is already registered for {0}")]
     DuplicateProject(String),
 
+    #[error("the project already has a verification profile named {0:?}")]
+    DuplicateProfile(String),
+
+    #[error("verification profile not found: {0}")]
+    ProfileNotFound(uuid::Uuid),
+
     #[error("task not found: {0}")]
     TaskNotFound(uuid::Uuid),
 

@@ -66,6 +66,10 @@ impl From<ApplicationError> for IpcError {
             ApplicationError::SessionNotFound(_)
             | ApplicationError::Storage(StorageError::SessionNotFound(_)) => "session_not_found",
             ApplicationError::ChangeSetNotFound(_) => "change_set_not_found",
+            ApplicationError::ProfileNotFound(_)
+            | ApplicationError::Storage(StorageError::ProfileNotFound(_)) => "profile_not_found",
+            ApplicationError::Storage(StorageError::DuplicateProfile(_)) => "duplicate_profile",
+            ApplicationError::Domain(DomainError::ApprovalOutdated(_)) => "approval_outdated",
             ApplicationError::WorktreeNotFound(_)
             | ApplicationError::Git(GitError::WorktreeNotFound(_)) => "worktree_not_found",
             ApplicationError::Git(GitError::WorktreeDirty(_)) => "worktree_dirty",
@@ -89,8 +93,9 @@ impl From<ApplicationError> for IpcError {
             ApplicationError::Git(GitError::PathNotFound(_)) => "path_not_found",
             ApplicationError::Git(GitError::NotARepository(_)) => "not_a_repository",
             ApplicationError::Git(_) => "git_error",
+            ApplicationError::Internal(_) => "internal",
         };
-        if code == "storage_error" || code == "git_error" {
+        if matches!(code, "storage_error" | "git_error" | "internal") {
             tracing::error!(%err, "command failed");
         }
         let details = match &err {

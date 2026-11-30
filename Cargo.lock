@@ -4794,6 +4794,7 @@ dependencies = [
  "verity-domain",
  "verity-git",
  "verity-storage",
+ "verity-verification",
 ]
 
 [[package]]
@@ -4802,6 +4803,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "serde",
+ "sha2 0.11.2",
  "thiserror 2.0.21",
  "uuid",
 ]
@@ -4862,6 +4864,7 @@ name = "verity-storage"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "serde_json",
  "sqlx",
  "tempfile",
  "thiserror 2.0.21",
@@ -4874,8 +4877,12 @@ dependencies = [
 name = "verity-verification"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
+ "tempfile",
  "thiserror 2.0.21",
+ "uuid",
  "verity-domain",
+ "verity-process-runner",
 ]
 
 [[package]]
