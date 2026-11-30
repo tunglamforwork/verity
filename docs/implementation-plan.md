@@ -168,12 +168,12 @@ These rules apply to people and to Claude Code alike.
 **Deliverable:** independently run project checks and collect evidence. **Security-critical phase.**
 
 ### 4.1 Process runner
-- [ ] Spawn with explicit argument arrays only. No shell string interpolation (`cmd.exe`/PowerShell).
-- [ ] Separate stdout and stderr capture; bounded retained output with a truncation marker.
-- [ ] Timeouts and cancellation via `tokio-util` `CancellationToken`.
-- [ ] Windows Job Object so cancel/timeout kills the whole child tree.
-- [ ] Never elevated. Verify behaviour when launched from an admin shell.
-- [ ] Tests: timeout kills grandchildren, cancel mid-output, huge output, non-UTF-8 output, `.cmd`/`.bat` shims (`pnpm`, `npm`) resolve correctly on Windows.
+- [x] Spawn with explicit argument arrays only. No shell string interpolation (`cmd.exe`/PowerShell). `verity-process-runner` resolves every program to a full path itself: a bare name only through absolute `PATH` entries and the `.com/.exe/.bat/.cmd` extensions of `PATHEXT`, never the working directory (a repository cannot plant `npm.cmd`); an explicit relative path against the working directory. `.bat`/`.cmd` shims necessarily run through `cmd.exe`, so on top of the standard library's escaping, arguments containing `% ! " ^ & | < >` or line breaks are refused for them (`UnsafeBatchArgument`). `GIT_DIR` and the other repository variables are removed from the child's environment.
+- [x] Separate stdout and stderr capture; bounded retained output with a truncation marker. Each stream is streamed as UTF-8 (a character split across reads is held back, invalid bytes become U+FFFD) and keeps its first and last 512 KiB by default, with a `[… N bytes of output omitted by Verity …]` line between.
+- [x] Timeouts and cancellation via `tokio-util` `CancellationToken`.
+- [x] Windows Job Object so cancel/timeout kills the whole child tree. The child is created suspended, assigned to a `KILL_ON_JOB_CLOSE` job, then resumed, so it cannot start anything outside the job first. The job is also ended when the main process exits on its own, so nothing a check started outlives it, and if Verity dies Windows ends the tree.
+- [ ] Never elevated. Verify behaviour when launched from an admin shell. `ProcessRunner` refuses to start anything while Verity's token is elevated (or cannot be read), with `RunnerError::Elevated`; tested with a fake probe and with the real one. **Pending:** start the app from an admin shell once and confirm a check is refused with that message (needs 4.4/4.5 wiring and an elevated session).
+- [x] Tests: timeout kills grandchildren, cancel mid-output, huge output, non-UTF-8 output, `.cmd`/`.bat` shims (`pnpm`, `npm`) resolve correctly on Windows. `crates/process_runner/tests/run.rs`, driving a helper binary (`verity-test-child`); the job and batch-argument tests were confirmed to fail with their control removed. The real `npm`/`pnpm` shims run when installed and are skipped (with a message) otherwise.
 
 ### 4.2 Verification profiles and approval
 - [ ] Domain: `VerificationProfile`, command (name, program, args, working dir, timeout).
