@@ -293,13 +293,13 @@ fn check_from_row(row: &SqliteRow, with_output: bool) -> StorageResult<Verificat
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use verity_domain::{CheckResult, PlannedCheck};
 
     use super::*;
     use crate::sessions::tests::{abs, fixture};
 
-    fn plan() -> Vec<PlannedCheck> {
+    pub(crate) fn plan() -> Vec<PlannedCheck> {
         vec![
             PlannedCheck {
                 name: "Git diff".into(),

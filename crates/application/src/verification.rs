@@ -20,6 +20,7 @@ use verity_verification::{
 };
 
 use crate::error::{ApplicationError, ApplicationResult};
+use crate::evidence::{EvidenceService, RunContext};
 
 /// Bytes of the patch kept as the Git diff check's output.
 const PATCH_LIMIT: usize = 1024 * 1024;
@@ -54,6 +55,7 @@ pub struct VerificationService<G> {
     git: G,
     runner: ProcessRunner,
     events: Arc<dyn VerificationEvents>,
+    evidence: EvidenceService,
     /// Cancel handles of queued and running runs.
     active: Arc<Mutex<HashMap<Uuid, CancellationToken>>>,
     /// One run executes at a time; the rest wait `Queued`.
@@ -81,6 +83,7 @@ impl<G: GitInspector + Clone + 'static> VerificationService<G> {
         git: G,
         runner: ProcessRunner,
         events: Arc<dyn VerificationEvents>,
+        evidence: EvidenceService,
     ) -> Self {
         Self {
             runs,
@@ -91,6 +94,7 @@ impl<G: GitInspector + Clone + 'static> VerificationService<G> {
             git,
             runner,
             events,
+            evidence,
             active: Arc::default(),
             gate: Arc::new(Semaphore::new(1)),
             starting: Arc::default(),
@@ -259,10 +263,19 @@ impl<G: GitInspector + Clone + 'static> VerificationService<G> {
                 )
                 .await
             }
-            Some(_permit) => self.execute(&mut run, baseline, &cancel).await,
+            Some(_permit) => self.execute(&mut run, baseline.clone(), &cancel).await,
         };
         if let Err(err) = outcome {
             tracing::error!(%err, run = %run.id, "verification run could not be recorded");
+        }
+        // A run that started gets a manifest of its checks and artifacts.
+        if run.started_at.is_some()
+            && let Err(err) = self
+                .evidence
+                .record_manifest(&run, baseline.as_deref())
+                .await
+        {
+            tracing::error!(%err, run = %run.id, "could not write the run's evidence manifest");
         }
         self.lock_active().remove(&run.id);
     }
@@ -289,6 +302,12 @@ impl<G: GitInspector + Clone + 'static> VerificationService<G> {
         let hooks = Hooks {
             svc: self,
             run_id: run.id,
+            context: RunContext {
+                task_id: run.task_id,
+                run_id: run.id,
+                checkout: run.working_directory.display().to_string(),
+                baseline_commit: baseline.clone(),
+            },
             checkout: run.working_directory.clone(),
             baseline,
             snapshot: OnceCell::new(),
@@ -366,6 +385,7 @@ impl<G: GitInspector + Clone + 'static> VerificationService<G> {
 struct Hooks<'a, G> {
     svc: &'a VerificationService<G>,
     run_id: Uuid,
+    context: RunContext,
     checkout: PathBuf,
     baseline: Option<String>,
     /// Both Git checks read one snapshot of the checkout.
@@ -385,6 +405,24 @@ impl<G: GitInspector + Clone + 'static> Hooks<'_, G> {
     async fn save(&self, check: &VerificationCheck) {
         if let Err(err) = self.svc.runs.save_check(check).await {
             tracing::error!(%err, check = %check.id, "could not save check");
+        }
+    }
+
+    /// Copy what the check produced into the evidence folder. A failure is
+    /// logged, not fatal: the check's result stands, and a report shows the
+    /// missing evidence.
+    async fn record_evidence(&self, check: &VerificationCheck) {
+        let full_patch = match (check.kind, self.snapshot.get()) {
+            (CheckKind::GitDiff, Some(Ok((_, patch)))) => Some(patch.as_str()),
+            _ => None,
+        };
+        if let Err(err) = self
+            .svc
+            .evidence
+            .record_check(&self.context, check, full_patch)
+            .await
+        {
+            tracing::error!(%err, check = %check.id, "could not store the check's evidence");
         }
     }
 
@@ -428,6 +466,7 @@ impl<G: GitInspector + Clone + 'static> RunHooks for Hooks<'_, G> {
         // Output first, so the UI never sees a check end before its last lines.
         self.flush();
         self.save(check).await;
+        self.record_evidence(check).await;
         self.svc.events.check_completed(self.run_id, check);
         self.svc
             .events
@@ -605,6 +644,7 @@ mod tests {
             GitCli::new(),
             runner,
             events.clone(),
+            f.evidence.clone(),
         );
         let task = active_task(&f).await;
         Env {
@@ -732,6 +772,103 @@ mod tests {
         assert!(seen.contains(&"progress 4/4".to_owned()));
         assert!(e.events.logs.lock().unwrap().contains("git version"));
         assert_eq!(e.svc.list(e.task.id).await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_run_stores_hashed_evidence_and_a_manifest() {
+        use verity_domain::{EvidenceKind, Integrity};
+
+        let e = env().await;
+        // Bigger than the patch kept as the check's output.
+        let big = "x".repeat(99)
+            + "
+";
+        fs::write(e.f.root.join("big.txt"), big.repeat(PATCH_LIMIT / 100 + 50)).unwrap();
+        let p = profile(
+            &e,
+            vec![
+                cmd("version", CheckKind::Test, "git", &["--version"], 60),
+                cmd("broken", CheckKind::Build, "git", &["no-such-command"], 60),
+            ],
+            true,
+        )
+        .await;
+        let run = e
+            .svc
+            .start(e.task.id, Some(p.id), IsolationMode::CurrentDirectory)
+            .await
+            .unwrap();
+        let done = wait_finished(&e, run.id).await;
+        let stored = e.f.evidence.list_for_run(run.id).await.unwrap();
+        assert!(stored.iter().all(|s| s.integrity.is_intact()), "{stored:?}");
+        let of = |check: &str, kind: EvidenceKind| {
+            let check = done.checks.iter().find(|c| c.name == check).unwrap();
+            stored
+                .iter()
+                .find(|s| s.evidence.source.check_id() == Some(check.id) && s.evidence.kind == kind)
+                .map(|s| s.evidence.clone())
+        };
+
+        // The diff evidence is the whole patch, not the bounded output.
+        let diff = of("Git diff", EvidenceKind::GitDiff).unwrap();
+        assert!(diff.size_bytes > PATCH_LIMIT as u64);
+        let (bytes, _) = e.f.evidence.read(&diff).await.unwrap();
+        assert!(
+            !String::from_utf8(bytes.unwrap())
+                .unwrap()
+                .contains("truncated by Verity")
+        );
+        assert!(of("Changed files", EvidenceKind::ChangedFiles).is_some());
+
+        let version = of("version", EvidenceKind::Stdout).unwrap();
+        assert_eq!(version.metadata["program"], "git");
+        assert_eq!(version.metadata["args"], r#"["--version"]"#);
+        assert_eq!(version.metadata["exitCode"], "0");
+        assert_eq!(version.metadata["commandHash"], p.commands[0].hash());
+        assert!(
+            of("version", EvidenceKind::Stderr).is_none(),
+            "empty streams are not stored"
+        );
+        assert!(of("broken", EvidenceKind::Stderr).is_some());
+
+        // The manifest lists every other artifact with its hash.
+        let manifest = stored
+            .iter()
+            .find(|s| s.evidence.kind == EvidenceKind::Manifest)
+            .unwrap();
+        let (bytes, _) = e.f.evidence.read(&manifest.evidence).await.unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&bytes.unwrap()).unwrap();
+        assert_eq!(json["runId"], run.id.to_string());
+        assert_eq!(json["status"], "completed");
+        assert_eq!(json["checks"].as_array().unwrap().len(), 4);
+        let artifacts = json["artifacts"].as_array().unwrap();
+        assert_eq!(artifacts.len(), stored.len() - 1);
+        for s in stored
+            .iter()
+            .filter(|s| s.evidence.kind != EvidenceKind::Manifest)
+        {
+            assert!(
+                artifacts
+                    .iter()
+                    .any(|a| a["sha256"] == s.evidence.sha256.as_str())
+            );
+        }
+        assert!(json["note"].as_str().unwrap().contains("do not prove"));
+
+        // Editing a stored file afterwards is detected on the next read.
+        let path =
+            e.f._db_dir
+                .path()
+                .join("evidence")
+                .join(version.storage_path.split('/').collect::<PathBuf>());
+        fs::write(
+            path,
+            "git version 99
+",
+        )
+        .unwrap();
+        let again = e.f.evidence.get(version.id).await.unwrap().unwrap();
+        assert!(matches!(again.integrity, Integrity::Changed { .. }));
     }
 
     #[tokio::test]

@@ -102,7 +102,7 @@ impl From<ApplicationError> for IpcError {
             ) => "invalid_state",
             ApplicationError::Domain(_) | ApplicationError::OutsideProject(_) => "invalid_input",
             ApplicationError::Storage(StorageError::DuplicateProject(_)) => "duplicate_project",
-            ApplicationError::Storage(_) => "storage_error",
+            ApplicationError::Storage(_) | ApplicationError::Evidence(_) => "storage_error",
             ApplicationError::Git(GitError::NotInstalled) => "git_not_installed",
             ApplicationError::Git(GitError::PathNotFound(_)) => "path_not_found",
             ApplicationError::Git(GitError::NotARepository(_)) => "not_a_repository",

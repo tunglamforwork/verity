@@ -2,6 +2,7 @@
 
 mod agents;
 mod error;
+mod evidence;
 mod profiles;
 mod projects;
 mod sessions;
@@ -11,6 +12,7 @@ mod worktrees;
 
 pub use agents::{AgentService, SessionCandidate, StoppedSession};
 pub use error::{ApplicationError, ApplicationResult};
+pub use evidence::{EvidenceService, VerifiedEvidence};
 pub use profiles::ProfileService;
 pub use projects::ProjectService;
 pub use sessions::SessionService;

@@ -3,6 +3,7 @@
 mod change_set;
 mod criterion;
 mod error;
+mod evidence;
 mod profile;
 mod project;
 mod run;
@@ -13,6 +14,9 @@ mod worktree;
 pub use change_set::{Baseline, ChangeKind, ChangeSet, ChangedFile, validate_object_id};
 pub use criterion::{AcceptanceCriterion, CriterionDraft, CriterionStatus, VerificationMethod};
 pub use error::{DomainError, DomainResult};
+pub use evidence::{
+    Evidence, EvidenceKind, EvidenceSource, Integrity, validate_sha256, validate_storage_path,
+};
 pub use profile::{
     Approval, CheckKind, CommandDraft, MAX_TIMEOUT_SECS, MIN_TIMEOUT_SECS, ProfileCommand,
     VerificationProfile, command_hash,

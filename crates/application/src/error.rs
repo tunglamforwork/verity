@@ -79,4 +79,7 @@ pub enum ApplicationError {
 
     #[error(transparent)]
     Storage(#[from] StorageError),
+
+    #[error(transparent)]
+    Evidence(#[from] verity_evidence::EvidenceError),
 }

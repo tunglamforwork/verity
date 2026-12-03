@@ -5,12 +5,13 @@ use std::sync::Arc;
 
 use tauri::{App, Manager};
 use verity_agents::Agents;
-use verity_application::VerificationEvents;
+use verity_application::{EvidenceService, VerificationEvents};
+use verity_evidence::EvidenceStore;
 use verity_git::GitCli;
 use verity_process_runner::ProcessRunner;
 use verity_storage::{
-    ChangeSetRepository, Database, ProfileRepository, ProjectRepository, RunRepository,
-    SessionRepository, StorageError, TaskRepository, WorktreeRepository,
+    ChangeSetRepository, Database, EvidenceRepository, ProfileRepository, ProjectRepository,
+    RunRepository, SessionRepository, StorageError, TaskRepository, WorktreeRepository,
 };
 
 use crate::ipc::{AgentSessions, Profiles, Projects, Sessions, Tasks, Verifications, Worktrees};
@@ -29,7 +30,8 @@ pub struct Services {
 
 impl Services {
     /// Open (creating and migrating if needed) `<dir>/verity.db` and build the
-    /// services on it. Task worktrees live in `<dir>/worktrees`. Run
+    /// services on it. Task worktrees live in `<dir>/worktrees`, evidence in
+    /// `<dir>/evidence`. Run
     /// progress goes to `events`.
     pub async fn open(
         dir: &Path,
@@ -38,6 +40,10 @@ impl Services {
         let db_path = dir.join("verity.db");
         let db = Database::open(&db_path).await?;
         tracing::info!(path = %db_path.display(), "database ready");
+        let evidence = EvidenceService::new(
+            EvidenceRepository::new(&db),
+            EvidenceStore::new(dir.join("evidence")),
+        );
         let sessions = Sessions::new(
             SessionRepository::new(&db),
             ChangeSetRepository::new(&db),
@@ -45,6 +51,7 @@ impl Services {
             ProjectRepository::new(&db),
             WorktreeRepository::new(&db),
             GitCli::new(),
+            evidence.clone(),
         );
         Ok(Self {
             projects: Projects::new(ProjectRepository::new(&db), GitCli::new()),
@@ -73,6 +80,7 @@ impl Services {
                 GitCli::new(),
                 ProcessRunner::new(),
                 events,
+                evidence,
             ),
         })
     }
