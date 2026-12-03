@@ -1,6 +1,7 @@
 use thiserror::Error;
 use uuid::Uuid;
 
+use crate::evidence::EvidenceKind;
 use crate::profile::CheckKind;
 use crate::run::{CheckStatus, RunStatus};
 use crate::session::SessionStatus;
@@ -146,4 +147,15 @@ pub enum DomainError {
 
     #[error("cannot move a verification check from {from} to {to}")]
     InvalidCheckTransition { from: CheckStatus, to: CheckStatus },
+
+    #[error(
+        "invalid evidence path {0:?}: it must be a plain relative path inside the evidence folder"
+    )]
+    InvalidEvidencePath(String),
+
+    #[error("not a lowercase hexadecimal SHA-256: {0:?}")]
+    InvalidSha256(String),
+
+    #[error("{0} evidence cannot come from that source")]
+    EvidenceSourceMismatch(EvidenceKind),
 }

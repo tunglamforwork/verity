@@ -208,11 +208,12 @@ These rules apply to people and to Claude Code alike.
 **Deliverable:** an evidence-backed report of what passed, failed, or remains unverified.
 
 ### 5.1 Evidence
-- [ ] `evidence` crate: write artifacts to `%LOCALAPPDATA%/Verity/evidence/{task}/{run}/`, SHA-256 each file, write `manifest.json`.
-- [ ] Migration `0007`: `evidence`, `proof_reports`.
-- [ ] Evidence record: id, originating check, timestamp, hash, path, source metadata.
-- [ ] Re-verify hashes on read. Surface "artifact changed since capture" clearly. Do not claim hashes prove the original run was trustworthy.
-- [ ] Store each change set's patch as evidence. Its `snapshot_tree` is unreferenced in the repository, so Git's garbage collection may eventually prune it.
+- [x] `evidence` crate: write artifacts to `%LOCALAPPDATA%/Verity/evidence/{task}/{run}/`, SHA-256 each file, write `manifest.json`. `verity-evidence`: `EvidenceStore` (write-once files, hashed as written, partial files removed, paths checked to stay inside the folder), the layout (`NN-<check name>.stdout.log`/`.stderr.log`, `NN-git-diff.patch`, `NN-changed-files.txt`, `manifest.json`) and `Manifest` (every check, its exact command and approved hash, and every artifact's hash, plus a note that hashes do not prove the run trustworthy). `EvidenceService` stores a check's files as it finishes (the full Git diff patch, not the 1 MiB check output; command output is the retained first and last 512 KiB per stream) and the manifest when a started run ends. A failed write is logged and leaves the check's result alone.
+- [x] Migration `0007`: `evidence`. `proof_reports` moved to 5.3: its columns depend on the verdict model, which is not designed yet. `EvidenceRepository` with tests (round trip for every source, unique storage path, missing sources refused, corrupt rows reported).
+- [x] Evidence record: id, originating check, timestamp, hash, path, source metadata. `Evidence` in `domain` with `EvidenceSource` (a check of a run, a run's manifest, or a change set), kind, size and string metadata (program, argument array, folder, command hash, exit code, stream sizes, truncation; base commit and snapshot tree for patches). Validation (kind fits source, plain relative path, lowercase SHA-256) has a test per `DomainError` variant.
+- [x] Re-verify hashes on read. Do not claim hashes prove the original run was trustworthy. `EvidenceService::get`, `list_for_run` and `list_for_change_set` re-hash every file (streamed in 64 KiB chunks) and return `Integrity::Intact`, `Changed { actual_sha256 }` or `Missing`; `read` returns the bytes with their integrity. Tested by editing and deleting stored files.
+- [ ] Surface "artifact changed since capture" clearly in the UI. **Pending:** the evidence commands (5.3) and the report screen (5.4); `Integrity::describe` holds the wording.
+- [x] Store each change set's patch as evidence. Its `snapshot_tree` is unreferenced in the repository, so Git's garbage collection may eventually prune it. Capture writes the patch to `{task}/change-sets/{change set}.patch` before recording the change set (if it cannot be stored, nothing is recorded). `change_set_diff` serves the stored copy while its hash matches and falls back to Git otherwise. Tested with `git gc --prune=now` removing the tree, and with a forged patch (not served; the test fails with the integrity check removed). Change sets captured before this have no stored patch.
 
 ### 5.2 Criteria and verdicts
 - [ ] Criterion ↔ check mapping (user-defined in the UI; no LLM-decided mapping).
@@ -224,6 +225,7 @@ These rules apply to people and to Claude Code alike.
 
 ### 5.3 Reporting
 - [ ] `reporting`: render report (request, session, change set, checks, evidence, unresolved criteria) to Markdown and JSON. Works fully offline.
+- [ ] Migration for `proof_reports` (moved from 5.1), shaped by the verdict model in 5.2.
 - [ ] Commands: `verification_get_report`, `evidence_get`, `report_export`. Export through a save dialog, not a frontend-supplied path.
 
 ### 5.4 Frontend

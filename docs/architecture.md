@@ -214,6 +214,8 @@ erDiagram
     TASK ||--o{ VERIFICATION_RUN : has
     VERIFICATION_RUN ||--o{ VERIFICATION_CHECK : contains
     VERIFICATION_CHECK ||--o{ EVIDENCE : supported_by
+    CHANGE_SET ||--o| EVIDENCE : "patch kept as"
+    VERIFICATION_RUN ||--o| EVIDENCE : "manifest kept as"
     TASK ||--o{ PROOF_REPORT : generates
 
     PROJECT {
@@ -281,10 +283,16 @@ erDiagram
     }
     EVIDENCE {
         uuid id PK
+        uuid task_id FK
+        uuid run_id FK
         uuid check_id FK
-        string evidence_type
+        uuid change_set_id FK
+        string kind
         string storage_path
         string sha256
+        int size_bytes
+        json metadata
+        datetime captured_at
     }
     PROOF_REPORT {
         uuid id PK
@@ -366,8 +374,11 @@ pub enum VerificationMethod {
 -   **Side effects.** Capturing writes blob and tree objects into the
     repository's object database, as `git stash` does. Nothing
     references them, so Git's garbage collection may prune them after
-    its expiry period. Durable evidence must copy the patch out (Phase
-    5) rather than rely on the tree surviving.
+    its expiry period. Capture therefore also writes the patch to the
+    evidence folder (see "Evidence integrity"); a change set's diff is
+    read from that copy while its hash still matches, and rebuilt from
+    the tree otherwise. If the patch cannot be stored, the capture is
+    not recorded.
 -   **Working directory.** A session's working directory must resolve
     to the task's registered repository or to that task's own
     worktree; the work tree's top level is stored. Another task's
@@ -843,13 +854,32 @@ claim full isolation unless enforced by the execution environment.
 
 ### Evidence integrity
 
-Every artifact should include an ID, originating check, timestamp,
-SHA-256 hash, storage path, and source metadata. Hashes detect later
-changes to stored artifacts; they do not prove that the original command
-or environment was trustworthy.
+Every artifact has an ID, its source (a check of a run, the run as a
+whole, or a change set), a timestamp, the SHA-256 of its bytes, a
+storage path relative to the evidence folder, and source metadata (for a
+check: program, argument array, folder, approved command hash, exit
+code, stream sizes and whether output was truncated; for a patch: the
+base commit and snapshot tree). Hashes detect later changes to stored
+artifacts; they do not prove that the original command or environment
+was trustworthy, and every `manifest.json` says so.
 
-Storage layout (the database and `worktrees/` exist today; `evidence/` and `logs/` arrive
-in Phases 5 and 6):
+-   **What is stored.** When a check finishes: the full patch for
+    **Git diff** (not the 1 MiB copy kept as the check's output), the
+    file list for **Changed files**, and each non-empty output stream
+    of a command (the retained output: first and last 512 KiB per
+    stream). When a run that started ends: `manifest.json`, listing
+    every check, the exact command it ran and the hash of every
+    artifact. When a change set is captured: its patch.
+-   **Write once.** Files are created new and never replaced; a stored
+    path is valid only if it is plain, relative and stays inside the
+    evidence folder (checked in `domain`).
+-   **Read.** Every read re-hashes the file (streamed) and reports
+    `intact`, `changed` (with the hash found) or `missing`. A changed
+    or missing artifact is never served as if it were the original.
+-   Failing to store a check's evidence is logged and does not change
+    the check's result.
+
+Storage layout (`logs/` is planned, see the implementation plan):
 
 ``` text
 %LOCALAPPDATA%/
@@ -859,11 +889,14 @@ in Phases 5 and 6):
     │   └── {12 hex digits of task id}/
     ├── evidence/
     │   └── {task-id}/
-    │       └── {verification-run-id}/
-    │           ├── git-diff.patch
-    │           ├── test-output.log
-    │           ├── build-output.log
-    │           └── manifest.json
+    │       ├── {verification-run-id}/
+    │       │   ├── 01-git-diff.patch
+    │       │   ├── 02-changed-files.txt
+    │       │   ├── 03-cargo-test.stdout.log    (NN = check position,
+    │       │   ├── 03-cargo-test.stderr.log     then the check name)
+    │       │   └── manifest.json
+    │       └── change-sets/
+    │           └── {change-set-id}.patch
     └── logs/
 ```
 

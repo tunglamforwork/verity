@@ -12,6 +12,7 @@ use verity_storage::{
 };
 
 use crate::error::{ApplicationError, ApplicationResult};
+use crate::evidence::EvidenceService;
 
 /// Agent sessions on a task and the change sets captured from them.
 ///
@@ -26,6 +27,7 @@ pub struct SessionService<G> {
     projects: ProjectRepository,
     worktrees: WorktreeRepository,
     git: G,
+    evidence: EvidenceService,
 }
 
 impl<G: GitInspector> SessionService<G> {
@@ -36,6 +38,7 @@ impl<G: GitInspector> SessionService<G> {
         projects: ProjectRepository,
         worktrees: WorktreeRepository,
         git: G,
+        evidence: EvidenceService,
     ) -> Self {
         Self {
             sessions,
@@ -44,6 +47,7 @@ impl<G: GitInspector> SessionService<G> {
             projects,
             worktrees,
             git,
+            evidence,
         }
     }
 
@@ -135,7 +139,11 @@ impl<G: GitInspector> SessionService<G> {
     }
 
     /// Snapshot the session's working directory now and persist the result
-    /// as a new change set.
+    /// as a new change set, with its patch copied out as evidence.
+    ///
+    /// The snapshot tree is unreferenced in the repository, so Git may prune
+    /// it one day; the stored patch is what keeps the change set readable.
+    /// If the patch cannot be stored, nothing is recorded.
     pub async fn capture_changes(&self, session_id: Uuid) -> ApplicationResult<ChangeSet> {
         let session = self.get(session_id).await?;
         let task = self.task(session.task_id).await?;
@@ -143,10 +151,17 @@ impl<G: GitInspector> SessionService<G> {
         // The folder may have been replaced since the session started.
         let root = self.locate(&task, &session.working_directory).await?.root;
 
-        let snapshot = self.git.snapshot(&root, baseline.commit.as_deref()).await?;
+        let base = baseline.commit.as_deref();
+        let snapshot = self.git.snapshot(&root, base).await?;
+        let patch = self.git.diff(&root, base, &snapshot.tree).await?;
         let files = snapshot.files.into_iter().map(changed_file).collect();
         let change_set = ChangeSet::capture(&task, &session, snapshot.tree, files)?;
+        let evidence = self
+            .evidence
+            .write_change_set_patch(task.id, &change_set, &patch)
+            .await?;
         self.change_sets.insert(&change_set).await?;
+        self.evidence.save(&evidence).await?;
         Ok(change_set)
     }
 
@@ -156,13 +171,31 @@ impl<G: GitInspector> SessionService<G> {
         Ok(self.change_sets.list_by_session(session_id).await?)
     }
 
-    /// The unified patch a change set recorded, rebuilt from its snapshot tree.
+    /// The unified patch a change set recorded: its stored copy while that
+    /// is unchanged since capture, otherwise rebuilt from the snapshot tree
+    /// (which fails once Git has pruned the tree).
     pub async fn diff(&self, change_set_id: Uuid) -> ApplicationResult<String> {
         let change_set = self
             .change_sets
             .get(change_set_id)
             .await?
             .ok_or(ApplicationError::ChangeSetNotFound(change_set_id))?;
+        for stored in self.evidence.list_for_change_set(change_set_id).await? {
+            let e = stored.evidence;
+            match self.evidence.read(&e).await? {
+                (Some(bytes), integrity) if integrity.is_intact() => {
+                    if let Ok(patch) = String::from_utf8(bytes) {
+                        return Ok(patch);
+                    }
+                }
+                (_, integrity) => tracing::warn!(
+                    evidence = %e.id,
+                    change_set = %change_set_id,
+                    "stored patch not used: {}",
+                    integrity.describe()
+                ),
+            }
+        }
         let session = self.get(change_set.session_id).await?;
         Ok(self
             .git
@@ -244,8 +277,9 @@ pub(crate) mod tests {
 
     use tempfile::TempDir;
     use verity_domain::{CriterionDraft, TaskStatus, VerificationMethod};
+    use verity_evidence::EvidenceStore;
     use verity_git::{GitCli, GitError};
-    use verity_storage::Database;
+    use verity_storage::{Database, EvidenceRepository};
 
     use super::*;
     use crate::{ProjectService, TaskService, WorktreeService};
@@ -258,6 +292,7 @@ pub(crate) mod tests {
         pub(crate) tasks: TaskService<GitCli>,
         pub(crate) sessions: SessionService<GitCli>,
         pub(crate) worktrees: WorktreeService<GitCli>,
+        pub(crate) evidence: EvidenceService,
     }
 
     pub(crate) fn git(cwd: &Path, args: &[&str]) {
@@ -292,6 +327,10 @@ pub(crate) mod tests {
             .register(&root, None)
             .await
             .unwrap();
+        let evidence = EvidenceService::new(
+            EvidenceRepository::new(&db),
+            EvidenceStore::new(db_dir.path().join("evidence")),
+        );
         Fixture {
             tasks: TaskService::new(TaskRepository::new(&db), projects.clone(), GitCli::new()),
             sessions: SessionService::new(
@@ -301,7 +340,9 @@ pub(crate) mod tests {
                 projects.clone(),
                 WorktreeRepository::new(&db),
                 GitCli::new(),
+                evidence.clone(),
             ),
+            evidence,
             worktrees: WorktreeService::new(
                 WorktreeRepository::new(&db),
                 TaskRepository::new(&db),
@@ -363,6 +404,80 @@ pub(crate) mod tests {
 
         let patch = f.sessions.diff(cs.id).await.unwrap();
         assert!(patch.contains("+two"), "{patch}");
+    }
+
+    #[tokio::test]
+    async fn the_patch_is_stored_as_evidence_and_outlives_git_gc() {
+        let f = fixture().await;
+        let task = active_task(&f).await;
+        let session = f
+            .sessions
+            .start(task.id, AgentType::Other, &f.root, None)
+            .await
+            .unwrap();
+        fs::write(f.root.join("untracked ü.txt"), "agent work\n").unwrap();
+        let cs = f.sessions.capture_changes(session.id).await.unwrap();
+
+        let stored = f.evidence.list_for_change_set(cs.id).await.unwrap();
+        assert_eq!(stored.len(), 1);
+        let e = &stored[0].evidence;
+        assert_eq!(e.kind, verity_domain::EvidenceKind::ChangeSetPatch);
+        assert_eq!(e.task_id, task.id);
+        assert_eq!(e.metadata["snapshotTree"], cs.snapshot_tree);
+        assert!(stored[0].integrity.is_intact());
+        let live = GitCli::new()
+            .diff(&f.root, cs.base_commit.as_deref(), &cs.snapshot_tree)
+            .await
+            .unwrap();
+        assert_eq!(
+            f.evidence.read(e).await.unwrap().0.unwrap(),
+            live.as_bytes()
+        );
+
+        // The snapshot tree is referenced by nothing, so gc removes it.
+        git(
+            &f.root,
+            &["-c", "gc.reflogExpire=now", "gc", "-q", "--prune=now"],
+        );
+        assert!(
+            GitCli::new()
+                .diff(&f.root, cs.base_commit.as_deref(), &cs.snapshot_tree)
+                .await
+                .is_err(),
+            "gc was expected to prune the snapshot tree"
+        );
+        assert_eq!(f.sessions.diff(cs.id).await.unwrap(), live);
+    }
+
+    #[tokio::test]
+    async fn a_tampered_patch_is_not_served() {
+        let f = fixture().await;
+        let task = active_task(&f).await;
+        let session = f
+            .sessions
+            .start(task.id, AgentType::Other, &f.root, None)
+            .await
+            .unwrap();
+        fs::write(f.root.join("a.txt"), "one\ntwo\n").unwrap();
+        let cs = f.sessions.capture_changes(session.id).await.unwrap();
+        let e = f.evidence.list_for_change_set(cs.id).await.unwrap()[0]
+            .evidence
+            .clone();
+        let file = f
+            ._db_dir
+            .path()
+            .join("evidence")
+            .join(e.storage_path.split('/').collect::<PathBuf>());
+        fs::write(&file, "+forged\n").unwrap();
+
+        let stored = f.evidence.get(e.id).await.unwrap().unwrap();
+        assert!(matches!(
+            stored.integrity,
+            verity_domain::Integrity::Changed { .. }
+        ));
+        // Rebuilt from Git instead.
+        let patch = f.sessions.diff(cs.id).await.unwrap();
+        assert!(patch.contains("+two") && !patch.contains("forged"));
     }
 
     #[tokio::test]
