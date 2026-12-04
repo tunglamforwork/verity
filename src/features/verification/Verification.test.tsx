@@ -49,6 +49,8 @@ function backend(opts: { worktrees?: WorktreeDto[]; runs?: RunDto[]; run?: () =>
           return { verificationRunId: fixtureRun.id, status: "queued" };
         case "verification_cancel":
           return null;
+        case "criterion_checks_list":
+          return [];
       }
     },
     { shouldMockEvents: true },

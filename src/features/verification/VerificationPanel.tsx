@@ -20,6 +20,7 @@ import { formatClock, formatDuration, formatTime, plural } from "../../lib/forma
 import { useNavigation } from "../../lib/navigation";
 import { useTaskWorktree } from "../sessions/api";
 import { ApprovalDialog, formatSeconds } from "./ApprovalDialog";
+import { CriteriaSection } from "./CriteriaSection";
 import { CheckStatusBadge, KIND_LABEL, RunStatusBadge } from "./badges";
 import {
   isActive,
@@ -60,6 +61,8 @@ export function VerificationPanel({ task }: { task: TaskDto }) {
             : "This task is archived. Its past runs are shown below."}
         </div>
       )}
+
+      <CriteriaSection task={task} run={selected} />
 
       <section aria-labelledby="runs-heading" className="grid gap-3">
         <h3 id="runs-heading" className="text-subhead font-semibold">
@@ -413,8 +416,8 @@ function RunDetail({
       )}
       {run.status === "completed" && (
         <p className="text-caption text-muted-foreground">
-          These are check results, not a verdict: passing checks do not by themselves show that the task's
-          acceptance criteria are met.
+          These are check results, not a verdict: a passing check counts for a criterion only when it is mapped to
+          it. See Acceptance criteria above.
         </p>
       )}
 

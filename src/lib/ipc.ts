@@ -19,6 +19,11 @@ import {
   type VerificationStartedEvent,
   type ChangeSetDto,
   type ChangesDetectedEvent,
+  type CriterionChecksDto,
+  type ReviewCriterionRequest,
+  type ReviewDto,
+  type RunEvaluationDto,
+  type SetCriterionChecksRequest,
   type Command,
   type CreateProjectRequest,
   type CreateTaskRequest,
@@ -195,4 +200,17 @@ export const ipc = {
   getVerification: (runId: string) => call<RunDto>("verification_get", { runId }),
   /** A task's runs, newest first, without check output. */
   listVerifications: (taskId: string) => call<RunDto[]>("verification_list", { taskId }),
+
+  /** The checks mapped to each of a task's criteria, in criterion order. */
+  listCriterionChecks: (taskId: string) =>
+    call<CriterionChecksDto[]>("criterion_checks_list", { taskId }),
+  /** Replaces one criterion's mapped checks. */
+  setCriterionChecks: (payload: SetCriterionChecksRequest) =>
+    call<CriterionChecksDto>("criterion_checks_set", { payload }),
+  /** A reviewer's decision on a criterion for a finished run; the note is required. */
+  reviewCriterion: (payload: ReviewCriterionRequest) =>
+    call<ReviewDto>("criterion_review", { payload }),
+  /** Every criterion evaluated against a run, and the verdict. Re-hashes the run's evidence. */
+  evaluateVerification: (runId: string) =>
+    call<RunEvaluationDto>("verification_evaluate", { runId }),
 };

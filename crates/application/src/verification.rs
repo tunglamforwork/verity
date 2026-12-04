@@ -566,7 +566,7 @@ fn bounded(mut text: String, limit: usize) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::fs;
     use std::time::Instant;
 
@@ -579,7 +579,7 @@ mod tests {
     use crate::sessions::tests::{Fixture, active_task, fixture, new_repo};
 
     #[derive(Default)]
-    struct Recorder {
+    pub(crate) struct Recorder {
         events: Mutex<Vec<String>>,
         logs: Mutex<String>,
     }
@@ -620,13 +620,13 @@ mod tests {
         }
     }
 
-    struct Env {
-        f: Fixture,
-        db: Database,
-        svc: VerificationService<GitCli>,
-        profiles: ProfileRepository,
+    pub(crate) struct Env {
+        pub(crate) f: Fixture,
+        pub(crate) db: Database,
+        pub(crate) svc: VerificationService<GitCli>,
+        pub(crate) profiles: ProfileRepository,
         events: Arc<Recorder>,
-        task: Task,
+        pub(crate) task: Task,
     }
 
     async fn env_with(runner: ProcessRunner) -> Env {
@@ -658,11 +658,11 @@ mod tests {
     }
 
     /// CI runners are elevated by design; the refusal has its own test.
-    async fn env() -> Env {
+    pub(crate) async fn env() -> Env {
         env_with(ProcessRunner::new().with_elevation_policy(ElevationPolicy::Allow)).await
     }
 
-    fn cmd(
+    pub(crate) fn cmd(
         name: &str,
         kind: CheckKind,
         program: &str,
@@ -680,7 +680,11 @@ mod tests {
         }
     }
 
-    async fn profile(e: &Env, commands: Vec<CommandDraft>, approve: bool) -> VerificationProfile {
+    pub(crate) async fn profile(
+        e: &Env,
+        commands: Vec<CommandDraft>,
+        approve: bool,
+    ) -> VerificationProfile {
         let mut p = VerificationProfile::new(e.f.project.id, "p", commands).unwrap();
         if approve {
             let all: Vec<_> = p.commands.iter().map(|c| (c.id, c.hash())).collect();
@@ -692,7 +696,7 @@ mod tests {
         p
     }
 
-    async fn wait_finished(e: &Env, run: Uuid) -> VerificationRun {
+    pub(crate) async fn wait_finished(e: &Env, run: Uuid) -> VerificationRun {
         let until = Instant::now() + Duration::from_secs(60);
         loop {
             let r = e.svc.get(run).await.unwrap();

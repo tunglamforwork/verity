@@ -65,6 +65,7 @@ pub fn build_plan(
                 working_dir: cwd,
                 timeout_secs: c.timeout_secs,
                 hash: c.hash(),
+                command_id: Some(c.id),
             }),
         });
     }

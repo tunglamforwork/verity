@@ -1,5 +1,5 @@
 import { cn } from "@/lib/utils";
-import type { CheckKind, CheckStatus, RunStatus } from "../../lib/ipc";
+import type { CheckKind, CheckStatus, CriterionEvaluationDto, RunStatus, Verdict } from "../../lib/ipc";
 
 /*
  * Same visual rule as the task badges: solid for a measured result, hatched
@@ -73,5 +73,27 @@ export function ApprovalBadge({ approved }: { approved: boolean }) {
     <span className={cn(MARK, "bg-proven/15 text-proven")}>Approved</span>
   ) : (
     <span className={cn(MARK, "hatch-strong border border-caution/50 text-caution")}>Needs approval</span>
+  );
+}
+
+/**
+ * The run's verdict. Verified is solid; Not verified is solid only when a
+ * criterion actually failed (a measured result). When nothing failed but
+ * nothing is established either, it is hatched, like Partially verified.
+ */
+export function VerdictBadge({ verdict, criteria }: { verdict: Verdict; criteria: CriterionEvaluationDto[] }) {
+  const failed = criteria.some((c) => c.status === "failed");
+  const { label, className } =
+    verdict === "verified"
+      ? { label: "Verified", className: "bg-proven/15 text-proven" }
+      : verdict === "partially_verified"
+        ? { label: "Partially verified", className: "hatch border border-caution/50 text-caution" }
+        : failed
+          ? { label: "Not verified", className: "bg-refuted/15 text-refuted" }
+          : { label: "Not verified", className: "hatch border border-border text-muted-foreground" };
+  return (
+    <span className={cn(MARK, className)} data-testid="verdict">
+      {label}
+    </span>
   );
 }

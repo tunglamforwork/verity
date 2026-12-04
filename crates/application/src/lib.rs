@@ -1,6 +1,7 @@
 //! Use cases and orchestration across domain and infrastructure.
 
 mod agents;
+mod criteria;
 mod error;
 mod evidence;
 mod profiles;
@@ -11,6 +12,7 @@ mod verification;
 mod worktrees;
 
 pub use agents::{AgentService, SessionCandidate, StoppedSession};
+pub use criteria::{CriteriaService, RunEvaluation};
 pub use error::{ApplicationError, ApplicationResult};
 pub use evidence::{EvidenceService, VerifiedEvidence};
 pub use profiles::ProfileService;

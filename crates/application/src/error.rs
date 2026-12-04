@@ -49,6 +49,11 @@ pub enum ApplicationError {
     #[error(transparent)]
     Path(#[from] verity_verification::PathError),
 
+    /// A criterion was mapped to a command that is in no verification
+    /// profile of the task's project.
+    #[error("command {0} is not part of any verification profile of this project")]
+    CheckTargetNotFound(Uuid),
+
     #[error("task {0} already has a worktree")]
     WorktreeExists(Uuid),
 

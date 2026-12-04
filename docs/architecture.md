@@ -217,6 +217,10 @@ erDiagram
     CHANGE_SET ||--o| EVIDENCE : "patch kept as"
     VERIFICATION_RUN ||--o| EVIDENCE : "manifest kept as"
     TASK ||--o{ PROOF_REPORT : generates
+    ACCEPTANCE_CRITERION ||--o{ CRITERION_CHECK : "supported by"
+    CRITERION_CHECK }o--o| PROFILE_COMMAND : names
+    VERIFICATION_RUN ||--o{ CRITERION_REVIEW : has
+    ACCEPTANCE_CRITERION ||--o{ CRITERION_REVIEW : "decided by"
 
     PROJECT {
         uuid id PK
@@ -293,6 +297,22 @@ erDiagram
         int size_bytes
         json metadata
         datetime captured_at
+    }
+    CRITERION_CHECK {
+        uuid criterion_id FK
+        uuid command_id FK
+        string builtin
+        int position
+    }
+    CRITERION_REVIEW {
+        uuid id PK
+        uuid run_id FK
+        uuid criterion_id FK
+        string outcome
+        text note
+        text criterion_description
+        string verification_method
+        datetime reviewed_at
     }
     PROOF_REPORT {
         uuid id PK
@@ -418,7 +438,8 @@ pub enum VerificationMethod {
 
 A report is `Verified` only when every required criterion has sufficient
 supporting evidence and none is failed, unverified, or inconclusive.
-Keep `Failed`, `Unverified`, and `Inconclusive` distinct.
+Keep `Failed`, `Unverified`, and `Inconclusive` distinct. How a run's
+criteria and verdict are worked out is in §6, "Criteria and verdicts".
 
 ### Initial SQLite tables
 
@@ -432,6 +453,8 @@ changed_files
 verification_runs
 verification_checks
 evidence
+criterion_checks
+criterion_reviews
 proof_reports
 ```
 
@@ -485,7 +508,12 @@ verification_start
 verification_cancel
 verification_get
 verification_list
+verification_evaluate
 verification_get_report
+
+criterion_checks_list
+criterion_checks_set
+criterion_review
 
 evidence_get
 report_export
@@ -755,7 +783,36 @@ silently execute arbitrary scripts discovered in a repository.
   Reset email is delivered        Inconclusive   Mocked email service
 
 A successful build or test suite does not automatically prove every
-acceptance criterion. For the MVP, combine deterministic checks with
+acceptance criterion.
+
+### Criteria and verdicts
+
+-   **Mapping.** The user says which checks support each criterion: a
+    profile command of the task's project, or a built-in Git check.
+    Nothing infers a mapping. A run's check is matched to a mapped
+    command by the command it was planned from (`command_id`). Editing a
+    profile keeps its commands' ids, so mappings survive; removing a
+    command or a criterion removes its mappings.
+-   **Reviews.** For a finished run, a reviewer marks a criterion
+    `passed` or `failed` with a required note. Reviews are kept as
+    history; the latest per run and criterion counts. A review keeps the
+    criterion's text and method, and stops counting if the criterion is
+    edited afterwards.
+-   **Per criterion** (pure functions in `domain`): every mapped check
+    must have run, passed, and its stored evidence must still be intact.
+    A mapped check that failed or timed out, or a `failed` review, makes
+    the criterion `Failed`; a passed check whose evidence changed since
+    capture makes it `Inconclusive`; a mapped check that did not run, or
+    a missing mapping or review, leaves it `Unverified`. `automated`
+    needs at least one mapped check (a review cannot replace it);
+    `manual` needs a `passed` review; `evidence_required` needs both. The
+    worst finding wins and every finding is reported as a reason.
+-   **Verdict.** Every criterion is required. `Verified` needs a
+    completed run with every criterion `Passed`; any `Failed` criterion,
+    or none `Passed`, is `NotVerified`; anything else is
+    `PartiallyVerified`.
+-   Evaluation uses the current mapping and re-hashes the run's
+    evidence each time; the proof report (Phase 5.3) will freeze it. For the MVP, combine deterministic checks with
 explicit human review. Do not make an LLM the final authority for a
 Passed result.
 
@@ -947,8 +1004,12 @@ solid.
     and where checks run (task worktree by default; the project folder
     is marked as able to interfere with work in progress), approve any
     new command with its exact program and arguments, then watch checks,
-    progress and live output. A finished run shows check results, never
-    a verdict. Profiles are edited on their own screen.
+    progress and live output. Above the runs, **Acceptance criteria**
+    lists each criterion with its mapped checks (edited in a dialog);
+    for the selected finished run it shows each criterion's result with
+    its reasons, a **Review** dialog (decision plus required note), and
+    the verdict. Check results alone are never shown as a verdict.
+    Profiles are edited on their own screen.
 6.  **Proof report:** criterion-by-criterion evidence.
 7.  **Settings:** verification profiles, process permissions, storage.
 

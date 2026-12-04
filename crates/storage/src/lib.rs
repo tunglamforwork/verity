@@ -2,6 +2,7 @@
 
 mod change_sets;
 mod codec;
+mod criteria;
 mod database;
 mod error;
 mod evidence;
@@ -13,6 +14,7 @@ mod tasks;
 mod worktrees;
 
 pub use change_sets::ChangeSetRepository;
+pub use criteria::CriterionRepository;
 pub use database::Database;
 pub use error::{StorageError, StorageResult};
 pub use evidence::EvidenceRepository;

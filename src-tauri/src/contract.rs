@@ -199,6 +199,8 @@ fn error_codes_match_the_contract() {
             commands: vec![id],
         },
         ApplicationError::Elevated,
+        ApplicationError::CheckTargetNotFound(id),
+        ApplicationError::Domain(DomainError::RunNotFinished(RunStatus::Running)),
         ApplicationError::Git(GitError::WorktreeDirty(PathBuf::new())),
         ApplicationError::AgentNotDetected {
             agent_type: AgentType::ClaudeCode,
@@ -651,4 +653,151 @@ fn approval_required_errors_name_the_commands() {
         err.details,
         Some(json!({ "profileId": profile, "commandIds": [command] }))
     );
+}
+
+#[test]
+fn criteria_dtos_match_the_fixtures() {
+    use chrono::DateTime;
+    use verity_application::RunEvaluation;
+    use verity_domain::{
+        CheckSupport, CheckTarget, CriterionEvaluation, CriterionReview, FoundCheck, Reason,
+        ReviewOutcome, Verdict,
+    };
+
+    use crate::ipc::criteria::{
+        CheckTargetDto, CriterionChecksDto, ReviewCriterionRequest, ReviewDto, RunEvaluationDto,
+        SetCriterionChecksRequest,
+    };
+    let fx = fixture("criteria.json");
+    let (c1, c2) = (
+        uuid("a1c2d3e4-0000-4000-8000-000000000001"),
+        uuid("a1c2d3e4-0000-4000-8000-000000000002"),
+    );
+    let (tests, lint) = (
+        uuid("c0aa0000-0000-4000-8000-000000000001"),
+        uuid("c0aa0000-0000-4000-8000-000000000002"),
+    );
+
+    let list = vec![
+        CriterionChecksDto {
+            criterion_id: c1,
+            targets: vec![
+                CheckTarget::Command(tests).into(),
+                CheckTarget::Builtin(CheckKind::GitDiff).into(),
+            ],
+        },
+        CriterionChecksDto {
+            criterion_id: c2,
+            targets: vec![],
+        },
+    ];
+    assert_eq!(to_json(list), fx["checksList"]);
+
+    let set: SetCriterionChecksRequest = parse(&fx["setRequest"]);
+    assert_eq!(
+        set.targets,
+        [
+            CheckTargetDto::Command { command_id: tests },
+            CheckTargetDto::Builtin {
+                kind: CheckKind::ChangedFiles
+            }
+        ]
+    );
+    let review_request: ReviewCriterionRequest = parse(&fx["reviewRequest"]);
+    assert_eq!(review_request.outcome, ReviewOutcome::Failed);
+
+    let review = CriterionReview {
+        id: uuid("4e71e000-0000-4000-8000-000000000001"),
+        run_id: uuid(RUN_ID),
+        criterion_id: c2,
+        outcome: ReviewOutcome::Failed,
+        note: "The reset link expires after 1 minute, not 24 hours.".into(),
+        criterion_description: "Reset links expire after 24 hours".into(),
+        verification_method: VerificationMethod::Manual,
+        reviewed_at: DateTime::parse_from_rfc3339("2026-11-29T09:30:00+00:00")
+            .unwrap()
+            .to_utc(),
+    };
+    assert_eq!(to_json(ReviewDto::from(review.clone())), fx["review"]);
+
+    let evaluation = RunEvaluation {
+        run_id: uuid(RUN_ID),
+        task_id: uuid(TASK_ID),
+        verdict: Verdict::NotVerified,
+        criteria: vec![
+            CriterionEvaluation {
+                criterion_id: c1,
+                status: CriterionStatus::Inconclusive,
+                reasons: vec![
+                    Reason::EvidenceChanged {
+                        check: "pnpm test".into(),
+                    },
+                    Reason::CheckNotRun {
+                        check: "Web lint".into(),
+                    },
+                ],
+                checks: vec![
+                    CheckSupport {
+                        target: CheckTarget::Command(tests),
+                        label: "pnpm test".into(),
+                        found: Some(FoundCheck {
+                            check_id: uuid(CHECK_ID),
+                            status: CheckStatus::Passed,
+                            evidence_intact: false,
+                        }),
+                    },
+                    CheckSupport {
+                        target: CheckTarget::Command(lint),
+                        label: "Web lint".into(),
+                        found: None,
+                    },
+                ],
+                review: None,
+            },
+            CriterionEvaluation {
+                criterion_id: c2,
+                status: CriterionStatus::Failed,
+                reasons: vec![Reason::ReviewFailed],
+                checks: vec![],
+                review: Some(review),
+            },
+        ],
+    };
+    assert_eq!(
+        to_json(RunEvaluationDto::from(evaluation)),
+        fx["evaluation"]
+    );
+    assert_eq!(json!(Verdict::PartiallyVerified), "partially_verified");
+
+    // Every variant once; a new one fails to compile here until listed.
+    let check = || "c".to_owned();
+    let all = [
+        Reason::NoCheckMapped,
+        Reason::CheckNotRun { check: check() },
+        Reason::CheckPassed { check: check() },
+        Reason::CheckFailed {
+            check: check(),
+            status: CheckStatus::Failed,
+        },
+        Reason::EvidenceChanged { check: check() },
+        Reason::ReviewRequired,
+        Reason::ReviewPassed,
+        Reason::ReviewFailed,
+        Reason::ReviewOutdated,
+    ];
+    for r in &all {
+        match r {
+            Reason::NoCheckMapped
+            | Reason::CheckNotRun { .. }
+            | Reason::CheckPassed { .. }
+            | Reason::CheckFailed { .. }
+            | Reason::EvidenceChanged { .. }
+            | Reason::ReviewRequired
+            | Reason::ReviewPassed
+            | Reason::ReviewFailed
+            | Reason::ReviewOutdated => {}
+        }
+    }
+    let codes: BTreeSet<String> = all.iter().map(|r| r.code().to_owned()).collect();
+    assert_eq!(codes, string_set(&fx["reasonCodes"]));
 }
