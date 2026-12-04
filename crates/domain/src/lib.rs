@@ -9,6 +9,7 @@ mod project;
 mod run;
 mod session;
 mod task;
+mod verdict;
 mod worktree;
 
 pub use change_set::{Baseline, ChangeKind, ChangeSet, ChangedFile, validate_object_id};
@@ -28,4 +29,9 @@ pub use run::{
 };
 pub use session::{AgentSession, AgentType, AttributionConfidence, SessionOrigin, SessionStatus};
 pub use task::{Task, TaskStatus};
+pub use verdict::{
+    CheckSupport, CheckTarget, CriterionEvaluation, CriterionReview, FoundCheck, MAX_CHECK_TARGETS,
+    MAX_REVIEW_NOTE_LEN, Reason, ReviewOutcome, Verdict, evaluate_criterion, validate_targets,
+    verdict,
+};
 pub use worktree::TaskWorktree;

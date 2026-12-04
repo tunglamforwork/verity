@@ -336,6 +336,10 @@ export const COMMANDS = [
   "verification_cancel",
   "verification_get",
   "verification_list",
+  "criterion_checks_list",
+  "criterion_checks_set",
+  "criterion_review",
+  "verification_evaluate",
 ] as const;
 
 export type Command = (typeof COMMANDS)[number];
@@ -564,4 +568,97 @@ export interface VerificationFailedEvent {
   verificationRunId: string;
   taskId: string;
   error: string;
+}
+
+// ---------------------------------------------------------------------------
+// Criteria against runs: mappings, reviews, evaluations
+// ---------------------------------------------------------------------------
+
+export const REVIEW_OUTCOMES = ["passed", "failed"] as const;
+export const VERDICTS = ["verified", "partially_verified", "not_verified"] as const;
+/** Codes of `ReasonDto`; the message is for people. */
+export const REASON_CODES = [
+  "no_check_mapped",
+  "check_not_run",
+  "check_passed",
+  "check_failed",
+  "evidence_changed",
+  "review_required",
+  "review_passed",
+  "review_failed",
+  "review_outdated",
+] as const;
+
+export type ReviewOutcome = (typeof REVIEW_OUTCOMES)[number];
+export type Verdict = (typeof VERDICTS)[number];
+export type ReasonCode = (typeof REASON_CODES)[number];
+/** Built-in checks a criterion can be mapped to. */
+export type BuiltinCheckKind = Extract<CheckKind, "git_diff" | "changed_files">;
+
+/** A check that supports a criterion: a profile command or a built-in Git check. */
+export type CheckTargetDto =
+  | { type: "command"; commandId: string }
+  | { type: "builtin"; kind: BuiltinCheckKind };
+
+export interface CriterionChecksDto {
+  criterionId: string;
+  targets: CheckTargetDto[];
+}
+
+/** Replaces the criterion's mapped checks. */
+export interface SetCriterionChecksRequest {
+  taskId: string;
+  criterionId: string;
+  targets: CheckTargetDto[];
+}
+
+export interface ReviewCriterionRequest {
+  runId: string;
+  criterionId: string;
+  outcome: ReviewOutcome;
+  /** Required: what the reviewer looked at. */
+  note: string;
+}
+
+export interface ReviewDto {
+  id: string;
+  runId: string;
+  criterionId: string;
+  outcome: ReviewOutcome;
+  note: string;
+  /** The criterion as it read when reviewed. */
+  criterionDescription: string;
+  verificationMethod: VerificationMethod;
+  reviewedAt: string;
+}
+
+export interface ReasonDto {
+  code: ReasonCode;
+  message: string;
+}
+
+/** A mapped check and what the run has for it (all null when it did not run). */
+export interface CheckSupportDto {
+  target: CheckTargetDto;
+  label: string;
+  checkId: string | null;
+  status: CheckStatus | null;
+  evidenceIntact: boolean | null;
+}
+
+export interface CriterionEvaluationDto {
+  criterionId: string;
+  status: CriterionStatus;
+  reasons: ReasonDto[];
+  checks: CheckSupportDto[];
+  /** The latest review in this run; a `review_outdated` reason says when it no longer counts. */
+  review: ReviewDto | null;
+}
+
+export interface RunEvaluationDto {
+  runId: string;
+  taskId: string;
+  verdict: Verdict;
+  /** In the task's criterion order. */
+  criteria: CriterionEvaluationDto[];
 }

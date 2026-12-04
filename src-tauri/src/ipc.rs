@@ -25,7 +25,9 @@ use verity_storage::StorageError;
 
 use crate::{events, watch};
 
+pub mod criteria;
 pub mod verification;
+pub use criteria::Criteria;
 pub use verification::{Profiles, Verifications};
 
 pub type Projects = ProjectService<GitCli>;
@@ -80,7 +82,7 @@ impl From<ApplicationError> for IpcError {
             ApplicationError::RunInProgress(_) | ApplicationError::RunFinished(_) => {
                 "invalid_state"
             }
-            ApplicationError::Path(_) => "invalid_input",
+            ApplicationError::Path(_) | ApplicationError::CheckTargetNotFound(_) => "invalid_input",
             ApplicationError::WorktreeNotFound(_)
             | ApplicationError::Git(GitError::WorktreeNotFound(_)) => "worktree_not_found",
             ApplicationError::Git(GitError::WorktreeDirty(_)) => "worktree_dirty",
@@ -98,6 +100,7 @@ impl From<ApplicationError> for IpcError {
                 | DomainError::TaskNotVerifiable(_)
                 | DomainError::InvalidRunTransition { .. }
                 | DomainError::InvalidCheckTransition { .. }
+                | DomainError::RunNotFinished(_)
                 | DomainError::NoBaseline,
             ) => "invalid_state",
             ApplicationError::Domain(_) | ApplicationError::OutsideProject(_) => "invalid_input",

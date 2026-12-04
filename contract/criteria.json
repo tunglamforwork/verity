@@ -1,0 +1,98 @@
+{
+  "reasonCodes": [
+    "no_check_mapped",
+    "check_not_run",
+    "check_passed",
+    "check_failed",
+    "evidence_changed",
+    "review_required",
+    "review_passed",
+    "review_failed",
+    "review_outdated"
+  ],
+  "checksList": [
+    {
+      "criterionId": "a1c2d3e4-0000-4000-8000-000000000001",
+      "targets": [
+        { "type": "command", "commandId": "c0aa0000-0000-4000-8000-000000000001" },
+        { "type": "builtin", "kind": "git_diff" }
+      ]
+    },
+    {
+      "criterionId": "a1c2d3e4-0000-4000-8000-000000000002",
+      "targets": []
+    }
+  ],
+  "setRequest": {
+    "taskId": "7d0f9a52-1a64-4c7e-8d0f-2f6a3b9c4e01",
+    "criterionId": "a1c2d3e4-0000-4000-8000-000000000001",
+    "targets": [
+      { "type": "command", "commandId": "c0aa0000-0000-4000-8000-000000000001" },
+      { "type": "builtin", "kind": "changed_files" }
+    ]
+  },
+  "reviewRequest": {
+    "runId": "a11e0000-0000-4000-8000-000000000001",
+    "criterionId": "a1c2d3e4-0000-4000-8000-000000000002",
+    "outcome": "failed",
+    "note": "The reset link expires after 1 minute, not 24 hours."
+  },
+  "review": {
+    "id": "4e71e000-0000-4000-8000-000000000001",
+    "runId": "a11e0000-0000-4000-8000-000000000001",
+    "criterionId": "a1c2d3e4-0000-4000-8000-000000000002",
+    "outcome": "failed",
+    "note": "The reset link expires after 1 minute, not 24 hours.",
+    "criterionDescription": "Reset links expire after 24 hours",
+    "verificationMethod": "manual",
+    "reviewedAt": "2026-11-29T09:30:00+00:00"
+  },
+  "evaluation": {
+    "runId": "a11e0000-0000-4000-8000-000000000001",
+    "taskId": "7d0f9a52-1a64-4c7e-8d0f-2f6a3b9c4e01",
+    "verdict": "not_verified",
+    "criteria": [
+      {
+        "criterionId": "a1c2d3e4-0000-4000-8000-000000000001",
+        "status": "inconclusive",
+        "reasons": [
+          { "code": "evidence_changed", "message": "pnpm test passed, but its stored evidence changed or went missing since capture." },
+          { "code": "check_not_run", "message": "Web lint did not run in this run." }
+        ],
+        "checks": [
+          {
+            "target": { "type": "command", "commandId": "c0aa0000-0000-4000-8000-000000000001" },
+            "label": "pnpm test",
+            "checkId": "c4ec0000-0000-4000-8000-000000000002",
+            "status": "passed",
+            "evidenceIntact": false
+          },
+          {
+            "target": { "type": "command", "commandId": "c0aa0000-0000-4000-8000-000000000002" },
+            "label": "Web lint",
+            "checkId": null,
+            "status": null,
+            "evidenceIntact": null
+          }
+        ],
+        "review": null
+      },
+      {
+        "criterionId": "a1c2d3e4-0000-4000-8000-000000000002",
+        "status": "failed",
+        "reasons": [{ "code": "review_failed", "message": "A reviewer marked it failed." }],
+        "checks": [],
+        "review": {
+          "id": "4e71e000-0000-4000-8000-000000000001",
+          "runId": "a11e0000-0000-4000-8000-000000000001",
+          "criterionId": "a1c2d3e4-0000-4000-8000-000000000002",
+          "outcome": "failed",
+          "note": "The reset link expires after 1 minute, not 24 hours.",
+          "criterionDescription": "Reset links expire after 24 hours",
+          "verificationMethod": "manual",
+          "reviewedAt": "2026-11-29T09:30:00+00:00"
+        }
+      }
+    ]
+  }
+}

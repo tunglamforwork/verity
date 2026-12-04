@@ -3,6 +3,7 @@
 // fixtures in `/contract` disagree. The Rust half lives in
 // `src-tauri/src/contract.rs`.
 
+import criteriaFixture from "../../contract/criteria.json";
 import errorFixture from "../../contract/error.json";
 import eventsFixture from "../../contract/events.json";
 import projectFixture from "../../contract/project.json";
@@ -11,6 +12,19 @@ import taskFixture from "../../contract/task.json";
 import verificationFixture from "../../contract/verification.json";
 import worktreeFixture from "../../contract/worktree.json";
 import type {
+  BuiltinCheckKind,
+  CheckSupportDto,
+  CheckTargetDto,
+  CriterionChecksDto,
+  CriterionEvaluationDto,
+  ReasonCode,
+  ReasonDto,
+  ReviewCriterionRequest,
+  ReviewDto,
+  ReviewOutcome,
+  RunEvaluationDto,
+  SetCriterionChecksRequest,
+  Verdict,
   ApproveProfileRequest,
   CheckCommandDto,
   CheckCompletedEvent,
@@ -313,4 +327,62 @@ export const acceptedVerification: {
     status: eventsFixture.verificationCompleted.status as RunStatus,
   },
   failed: eventsFixture.verificationFailed,
+};
+
+// --- Criteria against runs ----------------------------------------------------
+
+const cfx = criteriaFixture;
+// JSON imports widen the tagged union; rebuild each variant by its tag.
+const target = (t: { type: string; commandId?: string; kind?: string }): CheckTargetDto =>
+  t.type === "command"
+    ? { type: "command", commandId: t.commandId as string }
+    : { type: "builtin", kind: t.kind as BuiltinCheckKind };
+type RawReview = typeof cfx.review;
+const review = (r: RawReview): ReviewDto => ({
+  ...r,
+  outcome: r.outcome as ReviewOutcome,
+  verificationMethod: method(r.verificationMethod),
+});
+type RawEvaluation = (typeof cfx.evaluation.criteria)[number];
+type RawSupport = (typeof cfx.evaluation.criteria)[0]["checks"][number];
+
+export type CriteriaKeyChecks = [
+  Assert<Equal<keyof (typeof cfx.checksList)[number], keyof CriterionChecksDto>>,
+  Assert<Equal<keyof typeof cfx.setRequest, keyof SetCriterionChecksRequest>>,
+  Assert<Equal<keyof typeof cfx.reviewRequest, keyof ReviewCriterionRequest>>,
+  Assert<Equal<keyof RawReview, keyof ReviewDto>>,
+  Assert<Equal<keyof typeof cfx.evaluation, keyof RunEvaluationDto>>,
+  Assert<Equal<keyof RawEvaluation, keyof CriterionEvaluationDto>>,
+  Assert<Equal<keyof RawEvaluation["reasons"][number], keyof ReasonDto>>,
+  Assert<Equal<keyof RawSupport, keyof CheckSupportDto>>,
+  Assert<Equal<keyof Extract<CheckTargetDto, { type: "command" }>, "type" | "commandId">>,
+  Assert<Equal<keyof Extract<CheckTargetDto, { type: "builtin" }>, "type" | "kind">>,
+];
+
+export const acceptedCriteria: {
+  checksList: CriterionChecksDto[];
+  set: SetCriterionChecksRequest;
+  reviewRequest: ReviewCriterionRequest;
+  review: ReviewDto;
+  evaluation: RunEvaluationDto;
+} = {
+  checksList: cfx.checksList.map((c) => ({ ...c, targets: c.targets.map(target) })),
+  set: { ...cfx.setRequest, targets: cfx.setRequest.targets.map(target) },
+  reviewRequest: { ...cfx.reviewRequest, outcome: cfx.reviewRequest.outcome as ReviewOutcome },
+  review: review(cfx.review),
+  evaluation: {
+    ...cfx.evaluation,
+    verdict: cfx.evaluation.verdict as Verdict,
+    criteria: cfx.evaluation.criteria.map((c) => ({
+      ...c,
+      status: c.status as CriterionStatus,
+      reasons: c.reasons.map((r) => ({ ...r, code: r.code as ReasonCode })),
+      checks: (c.checks as RawSupport[]).map((s) => ({
+        ...s,
+        target: target(s.target),
+        status: s.status as CheckStatus | null,
+      })),
+      review: c.review ? review(c.review) : null,
+    })),
+  },
 };

@@ -151,6 +151,9 @@ pub struct CheckCommand {
     pub timeout_secs: u32,
     /// The approved hash it ran under.
     pub hash: String,
+    /// The profile command it was planned from, which criteria map to.
+    /// `None` for checks recorded before this was kept.
+    pub command_id: Option<Uuid>,
 }
 
 /// What a check kept of its output. Bounded; `truncated` says bytes were
@@ -436,6 +439,7 @@ mod tests {
                     working_dir: PathBuf::from(r"C:\repo"),
                     timeout_secs: 60,
                     hash: "h".into(),
+                    command_id: None,
                 }),
             },
         ]

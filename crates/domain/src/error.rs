@@ -158,4 +158,19 @@ pub enum DomainError {
 
     #[error("{0} evidence cannot come from that source")]
     EvidenceSourceMismatch(EvidenceKind),
+
+    #[error("{0} is not a built-in check; map a profile command instead")]
+    NotABuiltinCheck(CheckKind),
+
+    #[error("a criterion can be supported by at most {max} checks")]
+    TooManyCheckTargets { max: usize },
+
+    #[error("a {0} run cannot be reviewed yet; wait for it to finish")]
+    RunNotFinished(RunStatus),
+
+    #[error("a review needs a note saying what was checked")]
+    EmptyReviewNote,
+
+    #[error("a review note must be at most {max} characters")]
+    ReviewNoteTooLong { max: usize },
 }

@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use sqlx::{Row, SqliteConnection, SqlitePool, sqlite::SqliteRow};
 use uuid::Uuid;
 use verity_domain::{Approval, CheckKind, ProfileCommand, VerificationProfile};
@@ -43,7 +45,8 @@ impl ProfileRepository {
     }
 
     /// Write back an existing profile: its name and its full command list
-    /// (ids are kept). Fails with `ProfileNotFound` if it was never stored.
+    /// (ids are kept; kept commands are updated in place, so what refers to
+    /// them survives). Fails with `ProfileNotFound` if it was never stored.
     pub async fn save(&self, profile: &VerificationProfile) -> StorageResult<()> {
         let mut tx = self.pool.begin().await?;
         let updated = sqlx::query(
@@ -57,7 +60,23 @@ impl ProfileRepository {
         if duplicate_name(updated, profile)?.rows_affected() == 0 {
             return Err(StorageError::ProfileNotFound(profile.id));
         }
-        sqlx::query("DELETE FROM profile_commands WHERE profile_id = ?1")
+        // Update kept commands in place rather than deleting and reinserting
+        // them: criteria map to command ids, and a delete would cascade.
+        let kept: HashSet<String> = profile.commands.iter().map(|c| c.id.to_string()).collect();
+        let stored: Vec<String> =
+            sqlx::query_scalar("SELECT id FROM profile_commands WHERE profile_id = ?1")
+                .bind(profile.id.to_string())
+                .fetch_all(&mut *tx)
+                .await?;
+        for id in stored.iter().filter(|id| !kept.contains(*id)) {
+            sqlx::query("DELETE FROM profile_commands WHERE id = ?1")
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+        }
+        // Move kept commands out of the way of `UNIQUE (profile_id, position)`
+        // before writing their new positions.
+        sqlx::query("UPDATE profile_commands SET position = -1 - position WHERE profile_id = ?1")
             .bind(profile.id.to_string())
             .execute(&mut *tx)
             .await?;
@@ -142,7 +161,7 @@ async fn write_commands(
         sqlx::query(
             "INSERT INTO profile_commands (id, profile_id, position, name, kind, program, args, \
                                            working_dir, timeout_secs, approved_hash, approved_at) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)              ON CONFLICT (id) DO UPDATE SET                  position = excluded.position, name = excluded.name, kind = excluded.kind,                  program = excluded.program, args = excluded.args,                  working_dir = excluded.working_dir, timeout_secs = excluded.timeout_secs,                  approved_hash = excluded.approved_hash, approved_at = excluded.approved_at",
         )
         .bind(c.id.to_string())
         .bind(profile.id.to_string())

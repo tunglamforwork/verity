@@ -29,5 +29,9 @@
   "verification_start",
   "verification_cancel",
   "verification_get",
-  "verification_list"
+  "verification_list",
+  "criterion_checks_list",
+  "criterion_checks_set",
+  "criterion_review",
+  "verification_evaluate"
 ]

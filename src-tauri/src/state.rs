@@ -10,11 +10,14 @@ use verity_evidence::EvidenceStore;
 use verity_git::GitCli;
 use verity_process_runner::ProcessRunner;
 use verity_storage::{
-    ChangeSetRepository, Database, EvidenceRepository, ProfileRepository, ProjectRepository,
-    RunRepository, SessionRepository, StorageError, TaskRepository, WorktreeRepository,
+    ChangeSetRepository, CriterionRepository, Database, EvidenceRepository, ProfileRepository,
+    ProjectRepository, RunRepository, SessionRepository, StorageError, TaskRepository,
+    WorktreeRepository,
 };
 
-use crate::ipc::{AgentSessions, Profiles, Projects, Sessions, Tasks, Verifications, Worktrees};
+use crate::ipc::{
+    AgentSessions, Criteria, Profiles, Projects, Sessions, Tasks, Verifications, Worktrees,
+};
 
 /// Use-case handles shared by every command. Each is registered separately so
 /// a command asks Tauri for only the service it needs.
@@ -26,6 +29,7 @@ pub struct Services {
     agents: AgentSessions,
     profiles: Profiles,
     verifications: Verifications,
+    criteria: Criteria,
 }
 
 impl Services {
@@ -53,7 +57,15 @@ impl Services {
             GitCli::new(),
             evidence.clone(),
         );
+        let criteria = Criteria::new(
+            CriterionRepository::new(&db),
+            TaskRepository::new(&db),
+            ProfileRepository::new(&db),
+            RunRepository::new(&db),
+            evidence.clone(),
+        );
         Ok(Self {
+            criteria,
             projects: Projects::new(ProjectRepository::new(&db), GitCli::new()),
             tasks: Tasks::new(
                 TaskRepository::new(&db),
@@ -93,5 +105,6 @@ impl Services {
         app.manage(self.agents);
         app.manage(self.profiles);
         app.manage(self.verifications);
+        app.manage(self.criteria);
     }
 }

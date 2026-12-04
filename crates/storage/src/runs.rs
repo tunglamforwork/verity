@@ -51,8 +51,8 @@ impl RunRepository {
             let cmd = c.command.as_ref();
             sqlx::query(
                 "INSERT INTO verification_checks (id, run_id, position, name, kind, program, args, \
-                     working_dir, timeout_secs, command_hash, status) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                     working_dir, timeout_secs, command_hash, status, command_id) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
             )
             .bind(c.id.to_string())
             .bind(run.id.to_string())
@@ -65,6 +65,7 @@ impl RunRepository {
             .bind(cmd.map(|x| i64::from(x.timeout_secs)))
             .bind(cmd.map(|x| x.hash.as_str()))
             .bind(c.status.as_str())
+            .bind(cmd.and_then(|x| x.command_id).map(|id| id.to_string()))
             .execute(&mut *tx)
             .await?;
         }
@@ -118,7 +119,7 @@ impl RunRepository {
         };
         let checks = sqlx::query(
             "SELECT id, run_id, position, name, kind, program, args, working_dir, timeout_secs, \
-                    command_hash, status, exit_code, message, stdout, stderr, stdout_bytes, \
+                    command_hash, command_id, status, exit_code, message, stdout, stderr, stdout_bytes, \
                     stderr_bytes, output_truncated, started_at, finished_at \
              FROM verification_checks WHERE run_id = ?1 ORDER BY position",
         )
@@ -143,7 +144,7 @@ impl RunRepository {
         .await?;
         let checks = sqlx::query(
             "SELECT c.id, c.run_id, c.position, c.name, c.kind, c.program, c.args, c.working_dir, \
-                    c.timeout_secs, c.command_hash, c.status, c.exit_code, c.message, \
+                    c.timeout_secs, c.command_hash, c.command_id, c.status, c.exit_code, c.message, \
                     c.started_at, c.finished_at \
              FROM verification_checks c JOIN verification_runs r ON r.id = c.run_id \
              WHERE r.task_id = ?1 ORDER BY c.run_id, c.position",
@@ -256,6 +257,10 @@ fn check_from_row(row: &SqliteRow, with_output: bool) -> StorageResult<Verificat
                 hash: row
                     .try_get::<Option<String>, _>("command_hash")?
                     .ok_or_else(corrupt)?,
+                command_id: row
+                    .try_get::<Option<String>, _>("command_id")?
+                    .map(|s| parse_uuid(s, "check command id"))
+                    .transpose()?,
             })
         }
     };
@@ -315,6 +320,7 @@ pub(crate) mod tests {
                     working_dir: abs("repo"),
                     timeout_secs: 600,
                     hash: "ab".repeat(32),
+                    command_id: Some(Uuid::from_u128(7)),
                 }),
             },
         ]

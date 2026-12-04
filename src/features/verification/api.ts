@@ -6,7 +6,9 @@ import {
   type ApproveProfileRequest,
   type CreateProfileRequest,
   type OutputStream,
+  type ReviewCriterionRequest,
   type RunDto,
+  type SetCriterionChecksRequest,
   type StartVerificationRequest,
   type UpdateProfileRequest,
 } from "../../lib/ipc";
@@ -15,6 +17,9 @@ export const verificationKeys = {
   profiles: (projectId: string) => ["profiles", projectId] as const,
   runs: (taskId: string) => ["runs", "list", taskId] as const,
   run: (runId: string) => ["runs", "detail", runId] as const,
+  criterionChecks: (taskId: string) => ["criterion-checks", taskId] as const,
+  evaluations: ["evaluations"] as const,
+  evaluation: (runId: string) => ["evaluations", runId] as const,
 };
 
 export function useProfiles(projectId: string) {
@@ -99,6 +104,7 @@ export function useLiveRuns(taskId: string) {
     const refresh = (runId: string) => {
       void qc.invalidateQueries({ queryKey: verificationKeys.run(runId) });
       void qc.invalidateQueries({ queryKey: verificationKeys.runs(taskId) });
+      void qc.invalidateQueries({ queryKey: verificationKeys.evaluation(runId) });
     };
 
     void events.onVerificationStarted((e) => e.taskId === taskId && refresh(e.verificationRunId)).then(keep, () => undefined);
@@ -142,4 +148,41 @@ export function useLiveRuns(taskId: string) {
   }, [qc, taskId]);
 
   return { logs, progress };
+}
+
+/** The checks mapped to each of the task's criteria. */
+export function useCriterionChecks(taskId: string) {
+  return useQuery({
+    queryKey: verificationKeys.criterionChecks(taskId),
+    queryFn: () => ipc.listCriterionChecks(taskId),
+  });
+}
+
+/** Replacing a mapping changes every run's evaluation of that criterion. */
+export function useSetCriterionChecks(taskId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (req: SetCriterionChecksRequest) => ipc.setCriterionChecks(req),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: verificationKeys.criterionChecks(taskId) });
+      void qc.invalidateQueries({ queryKey: verificationKeys.evaluations });
+    },
+  });
+}
+
+/** A finished run's criteria and verdict; `null` while the run is still going. */
+export function useEvaluation(run: Pick<RunDto, "id" | "status"> | null) {
+  return useQuery({
+    queryKey: verificationKeys.evaluation(run?.id ?? ""),
+    queryFn: () => ipc.evaluateVerification(run?.id as string),
+    enabled: run !== null && !isActive(run),
+  });
+}
+
+export function useReviewCriterion() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (req: ReviewCriterionRequest) => ipc.reviewCriterion(req),
+    onSuccess: (_res, req) => void qc.invalidateQueries({ queryKey: verificationKeys.evaluation(req.runId) }),
+  });
 }

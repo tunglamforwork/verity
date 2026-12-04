@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import commands from "../../contract/commands.json";
+import criteriaFixture from "../../contract/criteria.json";
 import errorCodes from "../../contract/error-codes.json";
 import errorFixture from "../../contract/error.json";
 import sessionFixture from "../../contract/session.json";
@@ -23,6 +24,9 @@ import {
   SESSION_STATUSES,
   TASK_STATUSES,
   VERIFICATION_METHODS,
+  REASON_CODES,
+  REVIEW_OUTCOMES,
+  VERDICTS,
 } from "./types";
 
 // Runtime half of the IPC contract check. The DTO shapes are checked at compile
@@ -100,5 +104,40 @@ describe("IPC contract: verification", () => {
     expect(CHECK_STATUSES).toContain(eventsFixture.checkCompleted.status);
     expect(RUN_STATUSES).toContain(eventsFixture.verificationCompleted.status);
     for (const c of eventsFixture.verificationLog.chunks) expect(STREAMS).toContain(c.stream);
+  });
+});
+
+describe("IPC contract: criteria", () => {
+  const cfx = criteriaFixture;
+  const targets = [
+    ...cfx.checksList.flatMap((c) => c.targets),
+    ...cfx.setRequest.targets,
+    ...cfx.evaluation.criteria.flatMap((c) => c.checks.map((s) => s.target)),
+  ];
+
+  it("lists exactly the reason codes the backend can give", () => {
+    expect([...REASON_CODES].sort()).toEqual([...cfx.reasonCodes].sort());
+  });
+
+  it("only uses known target shapes", () => {
+    for (const t of targets as Array<{ type: string; commandId?: string; kind?: string }>) {
+      if (t.type === "command") expect(Object.keys(t).sort()).toEqual(["commandId", "type"]);
+      else {
+        expect(t.type).toBe("builtin");
+        expect(["git_diff", "changed_files"]).toContain(t.kind);
+      }
+    }
+  });
+
+  it("only uses known enum values in the criteria fixtures", () => {
+    expect(REVIEW_OUTCOMES).toContain(cfx.reviewRequest.outcome);
+    expect(REVIEW_OUTCOMES).toContain(cfx.review.outcome);
+    expect(VERIFICATION_METHODS).toContain(cfx.review.verificationMethod);
+    expect(VERDICTS).toContain(cfx.evaluation.verdict);
+    for (const c of cfx.evaluation.criteria) {
+      expect(CRITERION_STATUSES).toContain(c.status);
+      for (const r of c.reasons) expect(REASON_CODES).toContain(r.code);
+      for (const s of c.checks) if (s.status !== null) expect(CHECK_STATUSES).toContain(s.status);
+    }
   });
 });

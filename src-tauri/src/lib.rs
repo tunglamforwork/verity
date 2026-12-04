@@ -46,6 +46,10 @@ pub fn run() {
             ipc::verification::verification_cancel,
             ipc::verification::verification_get,
             ipc::verification::verification_list,
+            ipc::criteria::criterion_checks_list,
+            ipc::criteria::criterion_checks_set,
+            ipc::criteria::criterion_review,
+            ipc::criteria::verification_evaluate,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
